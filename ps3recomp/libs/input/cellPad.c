@@ -12,6 +12,7 @@
 
 #include <time.h>
 #include "cellPad.h"
+#include "../../runtime/title_ea.h"   /* title addresses -> the running release */
 #include <stdio.h>
 #include <stdarg.h>
 #include <stdlib.h>
@@ -176,6 +177,7 @@ static int pad_port0_hidden(void)
         char buf[128]; strncpy(buf, e, sizeof(buf) - 1); buf[sizeof(buf) - 1] = 0;
         for (char* t = strtok(buf, ":,"); t && n < 8; t = strtok(NULL, ":,")) chain[n++] = (u32)strtoul(t, NULL, 0);
         if (n < 1) { state = 0; return 0; }
+        chain[0] = title_ea(chain[0]);   /* the root is a title address (other releases: runtime/title_ea.h) */
         t0 = GetTickCount64();
         state = 1;
         printf("[cellPad] port 0 held disconnected until the title's pointer chain %s is set (PAD_CONNECT_WAIT)\n", e);
@@ -3675,7 +3677,7 @@ s32 cellPadGetData(u32 port_no, CellPadData* data_guest)
     { static int pr = -1;
       if (pr < 0) { const char* e = getenv("GF_MOUSE_PROBE"); pr = (e && *e == '1') ? 1 : 0; }
       if (pr == 1) { extern uint32_t ppu_cur_lr(void); extern uint64_t ppu_cur_gpr(int r); extern void ppu_rwatch_set(uint32_t lo, uint32_t len);
-          if (ppu_cur_lr() == 0x004A45C8u) { const u32 obj = (u32)ppu_cur_gpr(31);
+          if (ppu_cur_lr() == title_ea(0x004A45C8u)) { const u32 obj = (u32)ppu_cur_gpr(31);
               printf("[mouse-probe] v1042Z pad driver object 0x%08X (right stick floats at 0x%08X)\n", obj, obj + 0x30); fflush(stdout);
               ppu_rwatch_set(obj + 0x28, 0x10); pr = 2; } } }
     /* Build in a local host struct, then copy to guest memory big-endian. */

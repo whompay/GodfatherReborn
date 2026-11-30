@@ -31,6 +31,7 @@
 /* The lifter's generated header, which declares ppu_context and the function
  * table. It comes first: everything below is written against that struct. */
 #include "ppu_recomp.h"
+#include "gf_region.h"
 
 /* The Win32 names -- Sleep, GetTickCount64, CreateThread, InterlockedIncrement,
  * VirtualAlloc, the scalar typedefs -- from one place. On Windows this is a
@@ -1057,6 +1058,7 @@ static void gf_log_buffered_setup(void)
 #endif
 int main(int argc, char** argv)
 {
+    gf_region_init();         /* other releases: EU addresses in settings / toolkit -> this executable's */
     gf_load_settings_ini();   /* v1115A: before any getenv */
 #ifdef _WIN32
     gf_log_buffered_setup();  /* v1129L: GF_LOG_BUFFERED (settings.ini may set it) */

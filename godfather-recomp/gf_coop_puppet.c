@@ -5,6 +5,7 @@
  * GF_COOP_PUPPET=drive also applies the partner root transform every frame.
  * All guest calls are made by gf_coop_puppet_tick() on the main PPU thread. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -21,7 +22,7 @@ extern int gf_coop_partner_pose(float out_m[16], float* hp);
 extern int gf_coop_connected(void);
 
 enum { MODE_OFF, MODE_TRACE, MODE_SPAWN, MODE_DRIVE };
-enum { GAME_TOC = 0x00B4BF60u, MAX_SPAWN_TRIES = 3 };
+enum { GAME_TOC = GA(00B4BF60), MAX_SPAWN_TRIES = 3 };
 typedef void (*gfn)(ppu_context*);
 
 static int s_mode;
@@ -119,7 +120,7 @@ static int read_bytes(uint32_t ea, void* out, size_t n)
 static uint32_t player(void)
 {
     uint32_t a;
-    if (!read_u32(0x10181290u, &a) || !ea_range(a, 8)) return 0;
+    if (!read_u32(GA(10181290), &a) || !ea_range(a, 8)) return 0;
     if (!read_u32(a + 4, &a) || !ea_range(a, 4)) return 0;
     if (!read_u32(a, &a) || a < 0x17FCu) return 0;
     a -= 0x17FCu;
@@ -264,7 +265,7 @@ static int entity_info(uint32_t ent, uint32_t* vt, uint32_t* xf)
 {
     uint32_t v, x, opd;
     if (!ea_range(ent, 0x6Cu) || !read_u32(ent, &v) || !ea_range(v, 0x30u) || !v) return 0;
-    if (v == 0x1005F6C8u) return 0;   /* v1127C: destroyed character (base vtable, pure virtuals) -- c27-15: the game frees the puppet in
+    if (v == GA(1005F6C8)) return 0;   /* v1127C: destroyed character (base vtable, pure virtuals) -- c27-15: the game frees the puppet in
                                        * the LOCAL player's death reload; calls on it gave ~20 PURE VIRTUAL CALLs (c27-11: process exit) */
     if (!read_u32(ent + 0x68u, &x) || !ea_range(x, 0x50u) || !mem_access(x + 0x10u, 0x40, 0)) return 0;
     if (!read_u32(v + 0x2Cu, &opd) || !ea_range(opd, 8) || !mem_access(opd, 8, 0)) return 0;
@@ -301,7 +302,7 @@ static int post_init(uint32_t ent, uint32_t buf, const float m[16])
             wr32(blk + 12, 2u); wr32(outp, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
     comp = call_virtual2(ent, 0x14u, 0xA5975EB2u, outp);
     read_u32(outp, &outv);
-    if (comp && outv) gcall(0x002CCFD0u, comp, blk, 0, 0, 0);
+    if (comp && outv) gcall(GA(002CCFD0), comp, blk, 0, 0, 0);
     if (!call_virtual(ent, 0x24u, blk)) return 0;
     printf("[coop-puppet] v1058F post-init: component %08X (out %08X), vtable +0x24 with position %.2f %.2f %.2f%s\n",
            comp, outv, (double)m[12], (double)m[13], (double)m[14], s_call_fail != before ? " (a call faulted)" : ""); fflush(stdout);
@@ -348,7 +349,7 @@ static void release_puppet(const char* why)
     s_ent = 0; s_have_want = 0;
     if (!ent) return;
     printf("[coop-puppet] release ent=%08X handle=%08X reason=%s\n", ent, ent + 0x30u, why); fflush(stdout);
-    gcall(0x00455F58u, ent + 0x30u, 0, 0, 0, 0);
+    gcall(GA(00455F58), ent + 0x30u, 0, 0, 0, 0);
 }
 
 static void disable_crew_ai(uint32_t ent, uint32_t vt)
@@ -363,7 +364,7 @@ static void disable_crew_ai(uint32_t ent, uint32_t vt)
     { const char* ae = getenv("GF_COOP_PUPPET_AIOFF"); if (!(ae && atoi(ae) == 1)) {   /* v1058F: crew-disable froze on a non-crew puppet (q58n) */
         printf("[coop-puppet] AI disable skipped (GF_COOP_PUPPET_AIOFF=1 to try func_001281AC; it froze the game in q58n)\n"); fflush(stdout); return; } }
     printf("[coop-puppet] AI disable pre flags508=%08X flags1f70=%08X\n", a, b); fflush(stdout);
-    gcall(0x001281ACu, ent, 0, 0, 0, 0);
+    gcall(GA(001281AC), ent, 0, 0, 0, 0);
     if (s_call_fail != before || !read_u32(ent + 0x508u, &c) || !read_u32(ent + 0x1F70u, &d))
         printf("[coop-puppet] AI disable did not complete safely\n");
     else
@@ -458,7 +459,7 @@ static void char_resolve(void)   /* main PPU thread */
             if (!s_live_attrib[r]) { printf("[coop-puppet] v1059C live template candidate class %08X attrib %08X (rank %d)\n", h, at, r); fflush(stdout); }
             s_live_hash[r] = h; s_live_attrib[r] = at; }
         if (r >= s_char_rank || !ea_range(at, 0x20) || !attrib_walk_ok(at)) continue;   /* v1068Z */
-        const uint32_t gp = (uint32_t)gcall(0x004530A8u, at, 0, 0, 0, 0); uint8_t g[16]; int nz = 0;
+        const uint32_t gp = (uint32_t)gcall(GA(004530A8), at, 0, 0, 0, 0); uint8_t g[16]; int nz = 0;
         if (!ea_range(gp, 16) || !read_bytes(gp, g, 16)) continue;
         for (int i = 0; i < 16; i++) nz |= g[i];
         if (!nz) continue;
@@ -479,7 +480,7 @@ static void char_ai_off(uint32_t ent, uint32_t cls)
     if (e && !_stricmp(e, "bit")) { wr32(ent + 0x508u, a & ~0x10u); read_u32(ent + 0x508u, &c);
         printf("[coop-puppet] v1059C AI off (bit): +508 %08X -> %08X\n", a, c); fflush(stdout); return; }
     printf("[coop-puppet] v1059C AI off: func_001281AC pre +508=%08X +1F70=%08X\n", a, b); fflush(stdout);
-    gcall(0x001281ACu, ent, 0, 0, 0, 0);
+    gcall(GA(001281AC), ent, 0, 0, 0, 0);
     read_u32(ent + 0x508u, &c); read_u32(ent + 0x1F70u, &d);
     printf("[coop-puppet] v1059C AI off: %s post +508=%08X +1F70=%08X\n", s_call_fail != before ? "CALL FAILED" : "done", c, d); fflush(stdout);
 }
@@ -505,12 +506,12 @@ static int look_player(uint32_t ent)
     read_u32(ent + 0xB8u, &old_m); read_u32(ent + 0xC4u, &old_a);
     if (old_m == pm) return 1;
     wr32(ent + 0xB8u, pm);
-    gcall(0x0046348Cu, ent, pm, 0, 0, 0);
+    gcall(GA(0046348C), ent, pm, 0, 0, 0);
     read_u32(ent + 0xC4u, &na); if (na) read_u32(na + 0x84u, &ctl);
     if (s_call_fail != before || !na || ctl != ent + 0x30u) {
         printf("[coop-puppet] v1059P SetModel(player model %08X) FAILED (call %s, anim %08X, bound %s) -> restoring crew model\n",
                pm, s_call_fail != before ? "faulted" : "ok", na, ctl == ent + 0x30u ? "yes" : "no"); fflush(stdout);
-        wr32(ent + 0xB8u, old_m); if (old_m) gcall(0x0046348Cu, ent, old_m, 0, 0, 0);
+        wr32(ent + 0xB8u, old_m); if (old_m) gcall(GA(0046348C), ent, old_m, 0, 0, 0);
         return 0;
     }
     g_coop_puppet_model = pm;
@@ -529,19 +530,19 @@ static int look_player(uint32_t ent)
 static void spawn_char(const float m[16])
 {
     uint32_t buf = scratch(), reg, attrib, ent, vt, xf, c4 = 0, b8 = 0; int before = s_call_fail; char gt[33];
-    if (!buf || !read_u32(0x10181088u, &reg) || !ea_range(reg, 4)) return;
+    if (!buf || !read_u32(GA(10181088), &reg) || !ea_range(reg, 4)) return;
     __try { memcpy(vm_base + buf + 0x60, s_char_guid, 16); } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
     guid_text(s_char_guid, gt);
     uint32_t cls = s_char_hash;
-    attrib = s_test_nolookup > 0 ? 0 : (uint32_t)gcall(0x004AD7F0u, reg, buf + 0x60, 0, 0, 0);
+    attrib = s_test_nolookup > 0 ? 0 : (uint32_t)gcall(GA(004AD7F0), reg, buf + 0x60, 0, 0, 0);
     s_spawn_tries++;
     if (!attrib && s_call_fail == before) {   /* v1059C: saved archetype not loaded here -> live candidate of this session */
         for (int r = 0; r <= 2 && !attrib; r++) {
             const uint32_t at = s_live_attrib[r]; if (!at || !ea_range(at, 0x20)) continue;
             if (!attrib_walk_ok(at)) { s_live_attrib[r] = 0; continue; }   /* v1068Z: freed since it was noted */
-            const uint32_t gp = (uint32_t)gcall(0x004530A8u, at, 0, 0, 0, 0);
+            const uint32_t gp = (uint32_t)gcall(GA(004530A8), at, 0, 0, 0, 0);
             if (s_call_fail != before || !ea_range(gp, 16)) break;
-            const uint32_t back = (uint32_t)gcall(0x004AD7F0u, reg, gp, 0, 0, 0);
+            const uint32_t back = (uint32_t)gcall(GA(004AD7F0), reg, gp, 0, 0, 0);
             if (s_call_fail != before) break;
             if (back == at) { attrib = at; cls = s_live_hash[r];
                 printf("[coop-puppet] v1059C saved template not registered -> live candidate class %08X attrib %08X\n", cls, at); fflush(stdout); }
@@ -551,14 +552,14 @@ static void spawn_char(const float m[16])
     if (s_spawn_tries <= 5 || (s_spawn_tries % 10) == 0 || attrib) {
         printf("[coop-puppet] v1059C spawn character try %d class %08X guid %s attrib %08X\n", s_spawn_tries, cls, gt, attrib); fflush(stdout); }
     if (!attrib || s_call_fail != before) return;
-    ent = (uint32_t)gcall(0x003388ACu, cls, attrib, 0, 0, 0);
+    ent = (uint32_t)gcall(GA(003388AC), cls, attrib, 0, 0, 0);
     if (s_call_fail != before || !ent || !entity_info(ent, &vt, &xf)) { printf("[coop-puppet] v1058I character factory failed (%08X)\n", ent); fflush(stdout); return; }
     read_u32(ent + 0xC4u, &c4); read_u32(ent + 0xB8u, &b8);
     printf("[coop-puppet] v1058I character ent=%08X vtable=%08X xf=%08X model +B8=%08X anim +C4=%08X\n", ent, vt, xf, b8, c4); fflush(stdout);
     if (!c4) {   /* model was not resident at construction: run the NPC appearance init (iMsgManagedEntityCreated) */
-        uint32_t id = 0; read_u32(0x101DBFD8u, &id);
+        uint32_t id = 0; read_u32(GA(101DBFD8), &id);
         __try { wr32(buf + 0x70, id); wr32(buf + 0x74, ent); } __except (EXCEPTION_EXECUTE_HANDLER) { }
-        gcall(0x00455A2Cu, buf + 0x70, ent + 0x30u, 0, 0, 0);
+        gcall(GA(00455A2C), buf + 0x70, ent + 0x30u, 0, 0, 0);
         read_u32(ent + 0xC4u, &c4);
         printf("[coop-puppet] v1058I sent iMsgManagedEntityCreated (%08X) -> anim +C4=%08X\n", id, c4); fflush(stdout);
     }
@@ -592,7 +593,7 @@ static void spawn_puppet(const float m[16])
     guid_text(s_guid, gt);
     printf("[coop-puppet] spawn try %d/%d guid=%s owner=%08X%s\n", s_spawn_tries + 1, MAX_SPAWN_TRIES, gt, owner,
            s_owner ? " (captured)" : " (player+0x18 fallback)"); fflush(stdout);
-    ent = (uint32_t)gcall(0x0029B9F0u, buf, owner, 0, 0, 0);
+    ent = (uint32_t)gcall(GA(0029B9F0), buf, owner, 0, 0, 0);
     s_spawn_tries++;
     if (s_call_fail != before || !ent || !entity_info(ent, &vt, &xf)) {
         printf("[coop-puppet] factory failed or returned an invalid entity (%08X)\n", ent); fflush(stdout); return;
@@ -671,7 +672,7 @@ static void drive_probe(uint32_t ent, const float want[16])
 static void live_guid_scan(void)
 {
     uint32_t pl, link = 0, ent, reg, attrib, valid, vt; uint8_t g[16]; char gt[33];
-    if (s_live_found || !(pl = player()) || !read_u32(0x10181088u, &reg) || !ea_range(reg, 4)) return;
+    if (s_live_found || !(pl = player()) || !read_u32(GA(10181088), &reg) || !ea_range(reg, 4)) return;
     read_u32(pl + 0x1544u, &link);
     ent = link > 0x38u && ea_range(link - 0x38u, 4) ? link - 0x38u : pl;
     if (!read_u32(ent, &vt) || !vt) return;
@@ -684,8 +685,8 @@ static void live_guid_scan(void)
         if (!buf) return;
         __try { memcpy(vm_base + buf, g, 16); }
         __except (EXCEPTION_EXECUTE_HANDLER) { return; }
-        attrib = (uint32_t)gcall(0x004AD7F0u, reg, buf, 0, 0, 0);
-        valid = attrib ? (uint32_t)gcall(0x00299DC4u, attrib, 0, 0, 0, 0) : 0;
+        attrib = (uint32_t)gcall(GA(004AD7F0), reg, buf, 0, 0, 0);
+        valid = attrib ? (uint32_t)gcall(GA(00299DC4), attrib, 0, 0, 0, 0) : 0;
     }
     if (attrib && valid) {
         guid_text(g, gt); s_live_found = 1;
@@ -840,7 +841,7 @@ void gf_coop_puppet_tick(void)
 
 /* v1058E glue: the live puppet entity (0 = none) */
 static int pup_alive(uint32_t e)   /* v1127C: same class object still there (vtable unchanged, not the destroyed base) */
-{ uint32_t v = 0; if (!e || !read_u32(e, &v) || v == 0x1005F6C8u || (s_ent_vt && e == s_ent && v != s_ent_vt)) return 0; return 1; }
+{ uint32_t v = 0; if (!e || !read_u32(e, &v) || v == GA(1005F6C8) || (s_ent_vt && e == s_ent && v != s_ent_vt)) return 0; return 1; }
 uint32_t gf_coop_puppet_entity(void)   /* v1127C: never hand out a puppet the game has destroyed (death reload / area change) */
 {
     const uint32_t e = s_ent; if (!e) return 0;
@@ -885,5 +886,5 @@ void gf_coop_puppet_release_extra(uint32_t ent)
 {
     if (!ent || ent == s_ent) return;
     printf("[coop-puppet] v1072S release extra puppet ent=%08X\n", ent); fflush(stdout);
-    gcall(0x00455F58u, ent + 0x30u, 0, 0, 0, 0);
+    gcall(GA(00455F58), ent + 0x30u, 0, 0, 0, 0);
 }

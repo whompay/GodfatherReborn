@@ -17,6 +17,7 @@
  * Env: GF_COOP_PROXY=0 off; GF_COOP_PROXY_TEST=1 = self test (3 peds + 1 car circling 4 m ahead of the player).
  * Log prefix [coop-proxy]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -32,7 +33,7 @@ extern PPU_THREAD_LOCAL ppu_context* g_active_ctx;
 extern PPU_THREAD_LOCAL void (*g_trampoline_fn)(void*);
 
 typedef void (*gfn)(ppu_context*);
-enum { GAME_TOC = 0x00B4BF60u };
+enum { GAME_TOC = GA(00B4BF60) };
 enum { PX_MAX = 64, PX_SPAWN_PER_FRAME = 2, PX_NOTES = 256, PX_LIVE = 48 };
 enum { PS_FREE = 0, PS_PENDING, PS_LIVE, PS_DEAD };
 
@@ -164,7 +165,7 @@ static int read_bytes(uint32_t ea, void* out, size_t n)
 static uint32_t player(void)
 {
     uint32_t a;
-    if (!read_u32(0x10181290u, &a) || !ea_range(a, 8)) return 0;
+    if (!read_u32(GA(10181290), &a) || !ea_range(a, 8)) return 0;
     if (!read_u32(a + 4, &a) || !ea_range(a, 4)) return 0;
     if (!read_u32(a, &a) || a < 0x17FCu) return 0;
     a -= 0x17FCu;
@@ -328,9 +329,9 @@ static int attrib_valid(uint32_t reg, uint32_t at)
     int before = s_call_fail; uint32_t gp, back;
     if (!ea_range(at, 0x20)) return 0;
     if (!attrib_walk_ok(at)) return 0;   /* v1068Z */
-    gp = (uint32_t)gcall(0x004530A8u, at, 0, 0, 0, 0);
+    gp = (uint32_t)gcall(GA(004530A8), at, 0, 0, 0, 0);
     if (s_call_fail != before || !ea_range(gp, 16) || !mem_access(gp, 16, 0)) return 0;
-    back = (uint32_t)gcall(0x004AD7F0u, reg, gp, 0, 0, 0);
+    back = (uint32_t)gcall(GA(004AD7F0), reg, gp, 0, 0, 0);
     return s_call_fail == before && back == at;
 }
 static int s_resolve_exact;   /* v1064Q: last resolve_attrib found the host's own template (by GUID) */
@@ -338,11 +339,11 @@ static uint32_t resolve_attrib(proxy* p, uint32_t buf, uint32_t* cls_out)
 {
     s_resolve_exact = 0;
     uint32_t reg, at = 0; int nz = 0, before = s_call_fail, i;
-    if (!read_u32(0x10181088u, &reg) || !ea_range(reg, 4)) return 0;
+    if (!read_u32(GA(10181088), &reg) || !ea_range(reg, 4)) return 0;
     for (i = 0; i < 16; i++) nz |= p->guid[i];
     if (nz) {
         __try { memcpy(vm_base + buf + 0x60, p->guid, 16); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
-        at = (uint32_t)gcall(0x004AD7F0u, reg, buf + 0x60, 0, 0, 0);
+        at = (uint32_t)gcall(GA(004AD7F0), reg, buf + 0x60, 0, 0, 0);
         if (s_call_fail != before) at = 0;
         if (at) { *cls_out = p->cls; s_resolve_exact = 1; return at; }   /* v1064Q exact */
     }
@@ -437,7 +438,7 @@ static void kill_ent(proxy* p, const char* why)
         if (!ent_ok(&tmp, 0, 0)) {   /* v1128G: alive bit cleared by the game's death / area reload but the body is still there (same vtable,
                                       * not the destroyed base) -> park it instead of leaking it (c28-5: most ORPHANs were "entity gone (area change)") */
             uint32_t v2 = 0, x2 = 0;
-            if (s_revive && s_pool_on && p->attrib && entity_info(ent, &v2, &x2) && v2 == p->vt && v2 != 0x1005F6C8u) {
+            if (s_revive && s_pool_on && p->attrib && entity_info(ent, &v2, &x2) && v2 == p->vt && v2 != GA(1005F6C8)) {
                 for (int i = 0; i < POOL_MAX; i++) if (s_pool[i].ent == ent) { s_n_revive++; return; }
                 for (int i = 0; i < POOL_MAX; i++) if (!s_pool[i].ent) {
                     pooled* q = &s_pool[i]; float m[12];
@@ -461,7 +462,7 @@ static void kill_ent(proxy* p, const char* why)
             if (s_norel) { s_n_full_rel++; static unsigned nl; if (++nl <= 10 || nl % 100 == 0) { printf("[coop-proxy] v1128G pool full (%d) -> body %08X released the old way (%u)\n", (int)POOL_MAX, ent, s_n_full_rel); fflush(stdout); } }
         }
         if (p->kind == GF_WK_CAR) car_exit_all(ent);
-        gcall(0x00455F58u, ent + 0x30u, 0, 0, 0, 0);
+        gcall(GA(00455F58), ent + 0x30u, 0, 0, 0, 0);
     }
 }
 static int place(proxy* p, uint32_t ent, const float m[12], int with_block)
@@ -491,7 +492,7 @@ static void try_spawn(proxy* p)
     p->next_try = now + (p->tries < 4 ? 500u : p->tries < 10 ? 2000u : 8000u);
     attrib = 0;
     if (s_pedas && p->kind == GF_WK_PED) {   /* v1061B: ped class override -> a live template of that class */
-        uint32_t reg = 0; read_u32(0x10181088u, &reg);
+        uint32_t reg = 0; read_u32(GA(10181088), &reg);
         for (int i = 0; i < s_live_n && !attrib; i++) if (s_live_cls[i] == s_pedas && s_live_attrib[i] && attrib_valid(reg, s_live_attrib[i])) { attrib = s_live_attrib[i]; cls = s_pedas; }
     }
     p->exact_tmpl = 0;   /* v1064Q */
@@ -506,7 +507,7 @@ static void try_spawn(proxy* p)
         for (int pass = 0; pass < 2; pass++) for (int i = 0; i < POOL_MAX; i++) {   /* v1128G pass 1: any parked body of the same class */
             pooled* q = &s_pool[i]; uint32_t v = 0, x = 0, f = 0;
             if (!q->ent || q->cls != cls || q->kind != p->kind || (pass == 0 && q->attrib != attrib) || (pass == 1 && (!s_classreuse || q->attrib == attrib))) continue;
-            if (!entity_info(q->ent, &v, &x) || v != q->vt || v == 0x1005F6C8u) { memset(q, 0, sizeof *q); s_n_pool_lost++; continue; }
+            if (!entity_info(q->ent, &v, &x) || v != q->vt || v == GA(1005F6C8)) { memset(q, 0, sizeof *q); s_n_pool_lost++; continue; }
             if (q->alive_bit && (!read_u32(q->ent + 0x34u, &f) || !(f & 1u))) { if (s_revive) { q->alive_bit = 0; s_n_revive++; } else { memset(q, 0, sizeof *q); s_n_pool_lost++; continue; } }   /* v1128G */
             if (pass == 1) { s_n_classreuse++; p->look = 0; p->look_tries = 0; }   /* v1128G other template: look_check re-checks */
             p->ent = q->ent; p->vt = q->vt; p->used_cls = cls; p->alive_bit = q->alive_bit; p->state = PS_LIVE; p->far_frames = 0; p->warp_cool = 0; p->spawn_ms = GetTickCount64();   /* v1070D */
@@ -529,7 +530,7 @@ static void try_spawn(proxy* p)
                 n_ours = live + parked + (int)s_orphan_n; { const int w = gf_world_ours_alive(); if (w < n_ours) n_ours = w; } }
             if (n_ours >= cap) { n_capped++; if (n_capped <= 10 || (n_capped % 2000) == 0) { printf("[coop-proxy] v1128F net %u: %d of our bodies alive >= cap %d -> spawn deferred (%ld)\n", p->netid, n_ours, cap, n_capped); fflush(stdout); } return; } } }
     s_spawned_this_frame++;
-    ent = (uint32_t)gcall(0x003388ACu, cls, attrib, 0, 0, 0);
+    ent = (uint32_t)gcall(GA(003388AC), cls, attrib, 0, 0, 0);
     if (s_call_fail != before || !ent || !entity_info(ent, &vt, &xf)) {
         printf("[coop-proxy] net %u factory failed class %08X attrib %08X -> %08X\n", p->netid, cls, attrib, ent); fflush(stdout);
         s_n_fail++; return;
@@ -537,10 +538,10 @@ static void try_spawn(proxy* p)
     if (p->kind != GF_WK_CAR) {
         read_u32(ent + 0xC4u, &c4);
         if (!c4) {   /* model not resident at construction: NPC appearance init (iMsgManagedEntityCreated), as the puppet */
-            uint32_t id = 0; read_u32(0x101DBFD8u, &id);
+            uint32_t id = 0; read_u32(GA(101DBFD8), &id);
             preguid_write(p, ent);   /* v1064Q: the game builds the HOST ped's model, not the template's random pick */
             __try { wr32(buf + 0x70, id); wr32(buf + 0x74, ent); } __except (EXCEPTION_EXECUTE_HANDLER) { }
-            gcall(0x00455A2Cu, buf + 0x70, ent + 0x30u, 0, 0, 0);
+            gcall(GA(00455A2C), buf + 0x70, ent + 0x30u, 0, 0, 0);
         }
     }
     for (int i = 0; i < POOL_MAX; i++) if (s_pool[i].ent == ent) { memset(&s_pool[i], 0, sizeof s_pool[i]); s_n_pool_lost++; }   /* v1064K: a fresh factory entity can reuse a freed parked body's address -> forget the stale pool entry */
@@ -552,7 +553,7 @@ static void try_spawn(proxy* p)
          * relink, vt+0x24 to y = -25), not an AI switch. Our proxies are not in the manager update lists anyway (p63-2 wwatch:
          * func_00241614 brain/HSM never runs for them), so it only matters for the puppet-freeze class of bugs. Default off (old). */
         static int safe = -1; if (safe < 0) { const char* e = getenv("GF_COOP_PROXY_SAFE_SPAWN"); safe = e && *e == '1'; if (safe) { printf("[coop-proxy] v1063P9 safe proxy spawn ON: func_001281AC suppressed\n"); fflush(stdout); } }
-        if (!safe && p->kind != GF_WK_CAR && is_crew(cls)) gcall(0x001281ACu, ent, 0, 0, 0, 0);   /* crew AI off (v1059C: safe on characters) */
+        if (!safe && p->kind != GF_WK_CAR && is_crew(cls)) gcall(GA(001281AC), ent, 0, 0, 0, 0);   /* crew AI off (v1059C: safe on characters) */
     }
     s_n_spawn++;
     look_check(p);   /* v1063P5 */
@@ -807,7 +808,7 @@ static void self_test(ULONGLONG now)
 static int mreg_lookup(uint32_t res, const uint8_t* want, uint8_t* guid_out, uint32_t* res_out)
 {
     uint32_t tab = 0, bk = 0, n = 0; long budget = 300000;
-    if (!read_u32(0x101F3670u, &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return 0;
+    if (!read_u32(GA(101F3670), &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return 0;
     if (!ea_range(bk, 4) || n == 0 || n > (1u << 20) || !mem_access(bk, (size_t)n * 4u, 0)) return 0;
     __try {
         for (uint32_t b = 0; b < n; b++) {
@@ -838,7 +839,7 @@ static int mreg_lookup(uint32_t res, const uint8_t* want, uint8_t* guid_out, uin
 static uint32_t mreg_node(const uint8_t want[16])   /* registry node of a GUID (type-checked), 0 = not registered */
 {
     uint32_t tab = 0, bk = 0, n = 0; long budget = 300000;
-    if (!read_u32(0x101F3670u, &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return 0;
+    if (!read_u32(GA(101F3670), &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return 0;
     if (!ea_range(bk, 4) || n == 0 || n > (1u << 20) || !mem_access(bk, (size_t)n * 4u, 0)) return 0;
     __try {
         for (uint32_t b = 0; b < n; b++) {
@@ -865,7 +866,7 @@ static int setmodel_call(uint32_t ent, const uint8_t want[16], uint32_t res)   /
         printf("[coop-proxy] v1070D ped SetModel path: %s (only used with GF_COOP_PROXY_SETMODEL=1)\n", s_sm108 ? "OLD vt+0x108(resource)" : "game's vt+0x104(registry node)"); fflush(stdout); }
     if (s_sm108) return call_virtual(ent, 0x108u, res);
     if (!(node = mreg_node(want))) return 0;
-    if (!read_u32(ent, &vt) || !read_u32(vt + 0x104u, &opd) || !read_u32(opd, &fn) || fn != 0x00464890u) {
+    if (!read_u32(ent, &vt) || !read_u32(vt + 0x104u, &opd) || !read_u32(opd, &fn) || fn != GA(00464890)) {
         static int said; if (!said++) { printf("[coop-proxy] v1070D SetModel skipped: vt %08X +0x104 -> %08X (not func_00464890)\n", vt, fn); fflush(stdout); }
         return 0; }
     return call_virtual(ent, 0x104u, node);
@@ -974,7 +975,7 @@ void gf_proxy_tick(void)
         if (!q->ent || now < q->warp_at) continue;
         q->warp_at = now + 1000;
         __try {
-            if (!entity_info(q->ent, &v, &x) || v != q->vt || v == 0x1005F6C8u) { memset(q, 0, sizeof *q); s_n_pool_lost++; continue; }
+            if (!entity_info(q->ent, &v, &x) || v != q->vt || v == GA(1005F6C8)) { memset(q, 0, sizeof *q); s_n_pool_lost++; continue; }
             if (q->alive_bit && (!read_u32(q->ent + 0x34u, &f) || !(f & 1u))) { g_knobs(); if (s_revive) { q->alive_bit = 0; s_n_revive++; } else { memset(q, 0, sizeof *q); s_n_pool_lost++; continue; } }   /* v1128G keep game-released bodies */
             {   /* v1064K (cars: 400 m track errors): the game freed the parked body and the factory gave the SAME address (same class
                  * -> same vtable, alive) to a new live proxy -> this stale entry warped the live proxy 400 m down every second. */
@@ -1036,11 +1037,11 @@ void gf_proxy_tick(void)
  * types below (msg type object addresses in .bss; runtime id = *(obj + 0), compared with *(msg + 0) like the game).
  * iMsgDamage / ManagedEntity* / PostSpawnInitialize and the tick pass. GF_COOP_PROXY_CALM=0 off. */
 static const uint32_t k_calm_obj[] = {
-    0x101D9F6Cu /* iMsgNPCActionRequest */, 0x101DB958u /* iMsgAISound */, 0x101D9E88u /* iMsgInterestingObjectAdvertisementEvent */,
-    0x101D9F44u /* iMsgHearDamage */, 0x101D9F3Cu /* iMsgHearHijack */, 0x101D9F34u /* iMsgHitByCar */, 0x101D9F2Cu /* iMsgSeeDeath */,
-    0x101D9F24u /* iMsgHearCar */, 0x101D9F4Cu /* iMsgApplyPlayerInViewPressure */, 0x101DA154u /* iMsgSeeCarBombPlanted */,
-    0x101DBBCCu /* iMsgFuelTruckExploded */, 0x101D9F74u /* AvoidStreetEventData */, 0x101D9EA0u /* Stimulus_HearDanger */,
-    0x101D9E98u /* Stimulus_HearDamage */, 0x101D9E90u /* Stimulus_? */, 0x101D9F14u /* Stimulus_HearPressure */ };
+    GA(101D9F6C) /* iMsgNPCActionRequest */, GA(101DB958) /* iMsgAISound */, GA(101D9E88) /* iMsgInterestingObjectAdvertisementEvent */,
+    GA(101D9F44) /* iMsgHearDamage */, GA(101D9F3C) /* iMsgHearHijack */, GA(101D9F34) /* iMsgHitByCar */, GA(101D9F2C) /* iMsgSeeDeath */,
+    GA(101D9F24) /* iMsgHearCar */, GA(101D9F4C) /* iMsgApplyPlayerInViewPressure */, GA(101DA154) /* iMsgSeeCarBombPlanted */,
+    GA(101DBBCC) /* iMsgFuelTruckExploded */, GA(101D9F74) /* AvoidStreetEventData */, GA(101D9EA0) /* Stimulus_HearDanger */,
+    GA(101D9E98) /* Stimulus_HearDamage */, GA(101D9E90) /* Stimulus_? */, GA(101D9F14) /* Stimulus_HearPressure */ };
 enum { CALM_N = (int)(sizeof k_calm_obj / sizeof k_calm_obj[0]) };
 static int s_calm = -1; static volatile long st_calm_drop[CALM_N], st_calm_pass;
 int gf_proxy_msg_filter(uint32_t ent, uint32_t msg)   /* PPU threads: every message to every character -> cheap */
@@ -1357,7 +1358,7 @@ static int set_model(proxy* p, const uint8_t want[16])
     if (!s_setmodel || p->adopted || p->look_tries > 6) return 0;
     if (!mreg_lookup(0, want, 0, &res) || !ea_range(res, 0x20)) { s_n_setmodel_nores++; return 0; }
     if (!read_u32(p->ent, &vt) || !read_u32(vt + 0x108u, &opd) || !read_u32(opd, &fn)) return 0;
-    if (fn != 0x00464818u && s_setmodel != 2) {
+    if (fn != GA(00464818) && s_setmodel != 2) {
         static int said; if (!said++) { printf("[coop-proxy] v1063P7 SetModel skipped: vt %08X +0x108 -> %08X (not func_00464818)\n", vt, fn); fflush(stdout); }
         return 0;
     }
@@ -1441,7 +1442,7 @@ static void nomodel_fix(proxy* p)
     read_u32(p->ent + 0xC4u, &c4); read_u32(p->ent + 0xB8u, &b8);
     if (s_setmodel < 0) { const char* e = getenv("GF_COOP_PROXY_SETMODEL"); s_setmodel = e && *e ? atoi(e) : 0; }   /* v1064I6 */
     if (s_setmodel > 0 && mreg_lookup(0, g, 0, &res) && ea_range(res, 0x20) && (c4 || !b8)
-        && read_u32(p->ent, &vt) && read_u32(vt + 0x108u, &opd) && read_u32(opd, &fn) && fn == 0x00464818u) {
+        && read_u32(p->ent, &vt) && read_u32(vt + 0x108u, &opd) && read_u32(opd, &fn) && fn == GA(00464818)) {
         extern void gf_coop_pose_face_forget(uint32_t e); gf_coop_pose_face_forget(p->ent);
         if (setmodel_call(p->ent, g, res)) { s_n_nm_setmodel++; p->look = 0; p->look_tries = 0; p->look_at = 0;
             if (s_n_nm_setmodel <= 10) { printf("[coop-proxy] v1064Q net %u ent %08X: no render model -> SetModel host model %02X%02X%02X%02X..\n", p->netid, p->ent, g[0], g[1], g[2], g[3]); fflush(stdout); }
@@ -1449,10 +1450,10 @@ static void nomodel_fix(proxy* p)
     }
     if (c4 || !(buf = scratch())) return;
     {
-        uint32_t id = 0; read_u32(0x101DBFD8u, &id);
+        uint32_t id = 0; read_u32(GA(101DBFD8), &id);
         if (!id || !preguid_write(p, p->ent)) return;
         __try { wr32(buf + 0x70, id); wr32(buf + 0x74, p->ent); } __except (EXCEPTION_EXECUTE_HANDLER) { return; }
-        gcall(0x00455A2Cu, buf + 0x70, p->ent + 0x30u, 0, 0, 0);
+        gcall(GA(00455A2C), buf + 0x70, p->ent + 0x30u, 0, 0, 0);
         s_n_nm_recreate++; p->look = 0; p->look_tries = 0; p->look_at = GetTickCount64() + 2000;
         if (s_n_nm_recreate <= 10) { printf("[coop-proxy] v1064Q net %u ent %08X: no render model / no anim controller -> host GUID + iMsgManagedEntityCreated again\n", p->netid, p->ent); fflush(stdout); }
     }
@@ -1558,7 +1559,7 @@ static void mreg_share(uint32_t res, int* direct, int* indirect)   /* v1124G: re
 {
     uint32_t tab = 0, bk = 0, n = 0; long budget = 300000;
     *direct = *indirect = 0;
-    if (!res || !read_u32(0x101F3670u, &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return;
+    if (!res || !read_u32(GA(101F3670), &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return;
     if (!ea_range(bk, 4) || n == 0 || n > (1u << 20) || !mem_access(bk, (size_t)n * 4u, 0)) return;
     __try {
         for (uint32_t b = 0; b < n; b++) {

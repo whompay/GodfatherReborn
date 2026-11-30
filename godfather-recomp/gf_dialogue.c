@@ -29,6 +29,7 @@
  * GF_DIALOGUE_VOL (1.0), GF_DIALOGUE_DUCK (0.6), GF_DIALOGUE_TEST=<s> (soak: open on the nearest NPC s seconds after the
  * player exists and choose 1,2,3,3,3,4 in turn). Log [dialogue]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -53,7 +54,7 @@ extern void (*volatile g_audio_overlay_mix)(float* stereo, unsigned frames);
 extern const char* ppu_vfs_root;
 extern void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
 typedef void (*gfn)(ppu_context*);
-#define TOC 0x00B4BF60u
+#define TOC GA(00B4BF60)
 
 static int ok(uint32_t ea) { return ea >= 0x10000u && ea < 0xF0000000u; }
 static uint32_t rd32(uint32_t ea) { const uint8_t* p = vm_base + ea; return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
@@ -75,7 +76,7 @@ extern int gf_rag_ent_frame(uint32_t ent, float* M9, float* T3);
 /* ------------------------------------------------------------------ helpers */
 static uint32_t player(void)
 {
-    __try { uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+    __try { uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
         return (ok(a) && a >= 0x17FCu) ? a - 0x17FCu : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 static int ent_pos(uint32_t e, float* p)
@@ -115,12 +116,12 @@ static int gcall(gfn f, const uint64_t* a, int n, double f1, uint64_t* ret)
 static int play_gesture_m(uint32_t ent, const char* clip, int whole);
 static int play_gesture(uint32_t ent, const char* clip) { return play_gesture_m(ent, clip, 0); }
 static void stop_layer(uint32_t ent)   /* func_004610F4(ent, layer): fade the layer out (gf_smoke.c) */
-{ static gfn f; if (!f) f = lookup(0x004610F4u); if (!f || !ok(ent)) return; const uint64_t a[2] = { ent, 0 }; gcall(f, a, 2, 0.0, NULL); }
+{ static gfn f; if (!f) f = lookup(GA(004610F4)); if (!f || !ok(ent)) return; const uint64_t a[2] = { ent, 0 }; gcall(f, a, 2, 0.0, NULL); }
 static uint32_t layer_hash(uint32_t ent)   /* clip on layer 0 now, FFFFFFFF = none */
 { const uint32_t anim = rd32(ent + 0xC4u); if (!ok(anim)) return 0; const uint32_t L = rd32(anim + 0x148u); return ok(L) ? rd32(L + 0x10u) : 0; }
 static int play_gesture_m(uint32_t ent, const char* clip, int whole)
 {
-    static gfn f_blend, f_play; if (!f_play) { f_blend = lookup(0x0046194Cu); f_play = lookup(0x00460E0Cu); }
+    static gfn f_blend, f_play; if (!f_play) { f_blend = lookup(GA(0046194C)); f_play = lookup(GA(00460E0C)); }
     if (!f_play || !ok(ent)) return 0;
     const uint32_t anim = rd32(ent + 0xC4u); if (!ok(anim)) return 0;
     const uint32_t h = gf_mission_hash(clip);
@@ -385,10 +386,10 @@ static void hk_nf_cond(ppu_context* c)
 static void f2f_probe_init(void)
 {
     const char* e = getenv("GF_F2F_PROBE"); if (e && *e == '0') return;
-    o_pf_act = lookup(0x001FD7B8u); o_pf_cond = lookup(0x001F765Cu); o_nf_act = lookup(0x001A851Cu); o_nf_cond = lookup(0x001A7178u);
+    o_pf_act = lookup(GA(001FD7B8)); o_pf_cond = lookup(GA(001F765C)); o_nf_act = lookup(GA(001A851C)); o_nf_cond = lookup(GA(001A7178));
     if (!o_pf_act || !o_pf_cond || !o_nf_act || !o_nf_cond) { FLOG("[f2f] v1107P probe: a function is missing -- off\n"); return; }
-    ppu_register_function(0x001FD7B8u, hk_pf_act); ppu_register_function(0x001F765Cu, hk_pf_cond);
-    ppu_register_function(0x001A851Cu, hk_nf_act); ppu_register_function(0x001A7178u, hk_nf_cond);
+    ppu_register_function(GA(001FD7B8), hk_pf_act); ppu_register_function(GA(001F765C), hk_pf_cond);
+    ppu_register_function(GA(001A851C), hk_nf_act); ppu_register_function(GA(001A7178), hk_nf_cond);
     FLOG("[f2f] v1107P probe ON (player F2F act/cond, NPC F2F act/cond hooked)\n");
 }
 
@@ -399,7 +400,7 @@ static void f2f_probe_init(void)
  * never returned to 0 and the NPC ran in place for good (user 18:32). Now exactly one acquire and one release per talk. */
 static void ai_hold_set(uint32_t ent, int on, double secs)
 {
-    static gfn f; if (!f) f = lookup(0x00234994u); if (!f || !ok(ent)) return;
+    static gfn f; if (!f) f = lookup(GA(00234994)); if (!f || !ok(ent)) return;
     const uint64_t a[4] = { ent, (uint64_t)(on ? 1 : 0), 0, 0 }; gcall(f, a, 4, secs, NULL);
     DLOG("[dialogue] AI hold %s on %08X: flags %08X count %d\n", on ? "set" : "released", ent, rd32(ent + 0x14B4u), (int)rd32(ent + 0x17F4u));
 }
@@ -476,9 +477,9 @@ static int in_fight(uint32_t e)
 static uint32_t lw_event(uint32_t ent, uint32_t id)
 {
     ppu_context* cur = g_active_ctx; if (!cur || !ok(ent)) return 0;
-    static gfn f_push, f_say, f_pop; if (!f_say) { f_push = lookup(0x0009764Cu); f_say = lookup(0x00239EDCu); f_pop = lookup(0x0009767Cu); }
+    static gfn f_push, f_say, f_pop; if (!f_say) { f_push = lookup(GA(0009764C)); f_say = lookup(GA(00239EDC)); f_pop = lookup(GA(0009767C)); }
     if (!f_push || !f_say || !f_pop) return 0;
-    const uint32_t tab = rd32(TOC - 0x5EACu); if (ok(tab) && id < 0xD8) { float v = -100000.0f; uint32_t u; memcpy(&u, &v, 4); uint8_t* d = vm_base + tab + 16u * id + 8u; d[0] = (uint8_t)(u >> 24); d[1] = (uint8_t)(u >> 16); d[2] = (uint8_t)(u >> 8); d[3] = (uint8_t)u; }
+    const uint32_t tab = rd32(GA(00B460B4) /* TOC-0x5EAC */); if (ok(tab) && id < 0xD8) { float v = -100000.0f; uint32_t u; memcpy(&u, &v, 4); uint8_t* d = vm_base + tab + 16u * id + 8u; d[0] = (uint8_t)(u >> 24); d[1] = (uint8_t)(u >> 16); d[2] = (uint8_t)(u >> 8); d[3] = (uint8_t)u; }
     const uint32_t buf = ((((uint32_t)cur->gpr[1] - 0x1000u) & ~0xFu)) - 0x40u; uint64_t r = 0;
     { const uint64_t a[3] = { buf, 0, 0 }; gcall(f_push, a, 3, 0.0, NULL); }
     { const uint64_t a[4] = { ent, id, 0, buf }; gcall(f_say, a, 4, 0.0, &r); }

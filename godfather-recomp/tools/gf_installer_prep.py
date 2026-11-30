@@ -37,9 +37,15 @@ def cmd_functions(src, dst):
 def cmd_spu_ls(elf_path, outdir):
     elf = open(elf_path, "rb").read()
     os.makedirs(outdir, exist_ok=True)
+    # other releases (installer/regions): the same code, elsewhere in the file
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import gf_region
+    delta = gf_region.file_delta(gf_region.Region(elf_path, os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), "..", "..", "installer", "regions")))
     for name, parts in LS_IMAGES:
         ls = bytearray(0x40000)
         for a, b, off in parts:
+            off += delta
             chunk = elf[off:off + (b - a)]
             if len(chunk) != b - a:
                 sys.exit(f"{elf_path} is too short for {name} (wrong EBOOT.elf?)")

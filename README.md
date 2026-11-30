@@ -14,7 +14,7 @@
 ---
 
 An unofficial native Windows port of **The Godfather: The Don's Edition** (PS3,
-European release `BLES00043`). The game's Cell PowerPC and SPU code is
+European release `BLES00043` or US release `BLUS30023`). The game's Cell PowerPC and SPU code is
 statically recompiled to x86-64 with
 [ps3recomp](https://github.com/sp00nznet/ps3recomp), so it runs as a normal
 Windows program rather than under an emulator, with a Direct3D 12 renderer.
@@ -71,8 +71,11 @@ are kept.
 
 ## Requirements
 
-- Your own copy of **The Godfather: The Don's Edition** (PS3, Europe,
-  `BLES00043`), dumped from your console. Setup refuses other versions.
+- Your own copy of **The Godfather: The Don's Edition** (PS3, Europe
+  `BLES00043` or USA `BLUS30023`), dumped from your console. Setup refuses other
+  versions. The port is made from the European release; on the US disc the
+  installer carries it over to the US executable (see `installer/README.md`,
+  "Other releases").
 - Windows 10 or 11 (64-bit) and a GPU with Direct3D 12 support.
 - About 10 GB of free disk space and 16 GB of RAM.
 
