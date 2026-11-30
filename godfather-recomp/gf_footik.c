@@ -28,6 +28,7 @@
  *     the higher of its own ground and the ground ahead, so it steps over the next stair edge instead of into the riser;
  *   - rsx_ui_overlay.c: probe columns shift SIDEWAYS (along the step) instead of towards the camera (previous tread). */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -88,7 +89,7 @@ static double qpc_s(void) { static LARGE_INTEGER fq; LARGE_INTEGER t; if (!fq.Qu
 
 static uint32_t player_ent(void)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
     return (ok(a) && a >= 0x17FCu) ? a - 0x17FCu : 0;
 }
 static int player_in_car(uint32_t pl)

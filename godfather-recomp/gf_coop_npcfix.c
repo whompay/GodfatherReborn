@@ -30,6 +30,7 @@
  *
  * Threads: gf_coop_lod_d2 / post_skel / after_anim / force_eval = main PPU thread; gf_npcfix_on_blob = co-op thread. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -217,7 +218,7 @@ static int solo_keep(uint32_t ent)
     static ULONGLONG t_pl; static float pl[3]; static int pl_ok; const ULONGLONG now = GetTickCount64();
     if (now - t_pl > 50) { t_pl = now; pl_ok = 0;
         uint32_t a = 0;
-        if (gf_memq_access(vm_base, 0x10181290u, 4, 0)) { __try { a = be32(vm_base + 0x10181290u); if (a >= 0x10000u && a < 0xF0000000u) a = be32(vm_base + a + 4u); else a = 0;
+        if (gf_memq_access(vm_base, GA(10181290), 4, 0)) { __try { a = be32(vm_base + GA(10181290)); if (a >= 0x10000u && a < 0xF0000000u) a = be32(vm_base + a + 4u); else a = 0;
             if (a >= 0x10000u && a < 0xF0000000u) a = be32(vm_base + a); else a = 0; } __except (EXCEPTION_EXECUTE_HANDLER) { a = 0; } }
         if (a >= 0x17FCu + 0x10000u && a < 0xF0000000u) pl_ok = pos_of(a - 0x17FCu, pl); }
     float p[3]; if (!pl_ok || !pos_of(ent, p)) return 0;
@@ -524,7 +525,7 @@ static int player_pos(float pl[3])
 {
     static ULONGLONG t; static float c[3]; static int okc; const ULONGLONG now = GetTickCount64();
     if (now - t > 30) { t = now; okc = 0; uint32_t a = 0;
-        if (gf_memq_access(vm_base, 0x10181290u, 4, 0)) { __try { a = be32(vm_base + 0x10181290u); if (a >= 0x10000u && a < 0xF0000000u) a = be32(vm_base + a + 4u); else a = 0;
+        if (gf_memq_access(vm_base, GA(10181290), 4, 0)) { __try { a = be32(vm_base + GA(10181290)); if (a >= 0x10000u && a < 0xF0000000u) a = be32(vm_base + a + 4u); else a = 0;
             if (a >= 0x10000u && a < 0xF0000000u) a = be32(vm_base + a); else a = 0; } __except (EXCEPTION_EXECUTE_HANDLER) { a = 0; } }
         if (a >= 0x17FCu + 0x10000u && a < 0xF0000000u) okc = pos_of(a - 0x17FCu, c); }
     if (okc) { pl[0] = c[0]; pl[1] = c[1]; pl[2] = c[2]; }
@@ -540,7 +541,7 @@ static int solo_view(uint32_t pos, uint32_t lr)
         printf("[pop] v1101P-2 spawn guard: no street spawns / sweep despawns within %.0f m of the player or %.0f m in the camera cone (cos %.2f, wide screens) %s (GF_POP_VIEW)\n",
                (double)s_pv_near, (double)s_pv_far, (double)s_pv_cos, s_pv ? "ON" : "off"); fflush(stdout); }
     if (!s_pv) return 0;
-    const int spawn = 0, sweep = lr == 0x0028504Cu || lr == 0x0028738Cu;   /* v1109V: + the over-budget cull; spawns -> gf_pop_view_override */
+    const int spawn = 0, sweep = lr == GA(0028504C) || lr == GA(0028738C);   /* v1109V: + the over-budget cull; spawns -> gf_pop_view_override */
     if (!spawn && !sweep) return 0;
     if (paused()) { static volatile long n; n++; return 1; }   /* v1109W: the pause menu / map points the camera elsewhere -> nothing goes */
     float q[3], pl[3], fx, fz;
@@ -588,7 +589,7 @@ int gf_coop_view_partner(uint32_t pos, uint32_t lr)   /* 1 = a REMOTE player see
     __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
     if (!(q[0] == q[0]) || !(q[2] == q[2]) || fabsf(q[0]) >= 1e5f || fabsf(q[2]) >= 1e5f) return 0;
     {   const int nr = s_nr > GF_REMOTE_MAX ? GF_REMOTE_MAX : s_nr;
-        const int site = lr == 0x0028504Cu ? 0 : lr == 0x0028738Cu ? 1 : (lr == 0x00338FA4u || lr == 0x00339164u || lr == 0x0033C068u) ? 2 : 3;
+        const int site = lr == GA(0028504C) ? 0 : lr == GA(0028738C) ? 1 : (lr == GA(00338FA4) || lr == GA(00339164) || lr == GA(0033C068)) ? 2 : 3;
         for (int i = 0; i < nr; i++) { const float dx = q[0] - s_r[i].p[0], dz = q[2] - s_r[i].p[2]; d2[i] = dx * dx + dz * dz; if (near_i < 0 || d2[i] < d2[near_i]) near_i = i; }
         if (site == 2 && near_i >= 0 && s_meok && !s_far[near_i]) {   /* v1127W (M's request): with ownership migration every player spawns only in its OWN half */
             extern int gf_coop_world_migrate_on(void);
@@ -663,8 +664,8 @@ int gf_pop_steal_fix_site(uint32_t lr)   /* 1 = victim-score site handled by v11
         printf("[pop] v1110A pool-steal victim scoring: entities the player can see are never stolen, hidden ones by real distance -- %s (GF_POP_STEAL_FIX)\n",
                s_stf <= 0 ? "off" : s_stf == 1 ? "cars" : "cars + peds"); fflush(stdout); }
     if (s_stf <= 0) return 0;
-    if (lr == 0x0033C068u || lr == 0x0033C084u || lr == 0x0033C260u) return 1;
-    if (s_stf >= 2 && (lr == 0x00338FA4u || lr == 0x00339164u || lr == 0x00338FC4u || lr == 0x00339094u || lr == 0x00339184u || lr == 0x003391ACu)) return 1;
+    if (lr == GA(0033C068) || lr == GA(0033C084) || lr == GA(0033C260)) return 1;
+    if (s_stf >= 2 && (lr == GA(00338FA4) || lr == GA(00339164) || lr == GA(00338FC4) || lr == GA(00339094) || lr == GA(00339184) || lr == GA(003391AC))) return 1;
     return 0;
 }
 int gf_pop_victim_seen(uint32_t pos)   /* 1 = the player can see this entity position (no LOS: errs on protecting) */
@@ -692,7 +693,7 @@ int gf_pop_view_override(uint32_t pos, uint32_t lr, int r3)
 {
     (void)r3;
     if (gf_pop_steal_fix_site(lr)) return gf_pop_victim_seen(pos) ? 0 : 1;   /* v1110A: 0 = in view = no -500 = kept */
-    if (!(lr == 0x00338FA4u || lr == 0x00339164u || lr == 0x0033C068u)) return -1;
+    if (!(lr == GA(00338FA4) || lr == GA(00339164) || lr == GA(0033C068))) return -1;
     if (s_psv < 0) { const char* e = getenv("GF_POP_SPAWN_VIS"); s_psv = !(e && *e == '0');
         if (s_pv < 0) solo_view(0, 0);   /* reads GF_POP_VIEW_* */
         printf("[pop] v1109W spawn placement: points the player can see (%.0f m around, %.0f m in the camera cone with line of sight) are AVOIDED (the game preferred them); nothing in view despawns within %.0f m; nothing despawns while paused %s (GF_POP_SPAWN_VIS, GF_POP_SPAWN_SEEN_FAR)\n",

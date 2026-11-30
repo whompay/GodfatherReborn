@@ -304,7 +304,7 @@ impl App {
             payload_bytes: 0,
             load_error: None,
             title: "The Godfather".into(),
-            title_ids: vec!["BLES00043".into()],
+            title_ids: vec!["BLES00043".into(), "BLUS30023".into()],
             link_name: "Godfather, The - The Don's Edition (Europe)".into(),
             repaint,
             reqs: Arc::new(Mutex::new(Reqs {
@@ -675,7 +675,7 @@ impl App {
         card(ui, |ui| {
             ui.label(RichText::new("You will need").strong());
             for (t, d) in [
-                ("Your game", format!("A disc image (.iso) or game folder of {}, European release ({}).", self.title, self.title_ids.join(", "))),
+                ("Your game", format!("A disc image (.iso) or game folder of {} ({}).", self.title, self.title_ids.join(" or "))),
                 ("Disk space", format!("About {} free.", util::human_bytes(setup::space_needed(self.payload_bytes, 12 << 30)))),
                 ("Time", "The first build takes roughly 20 to 60 minutes, depending on your PC. It runs on its own.".into()),
             ] {

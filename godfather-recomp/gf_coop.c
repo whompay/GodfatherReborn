@@ -40,6 +40,7 @@
  * max +0x14CC. The matrix layout is still an assumption -- the first state of a session logs the raw 16 floats.
  * Event handlers run on the co-op thread. Game-side handlers must queue all game work for the main PPU thread. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -62,7 +63,7 @@ static float g_rdf(uint32_t ea) { uint32_t u = g_rd32(ea); float f; memcpy(&f, &
 static uint32_t g_player(void)
 {
     __try {
-        uint32_t a = g_rd32(0x10181290u); if (!g_ok(a)) return 0;
+        uint32_t a = g_rd32(GA(10181290)); if (!g_ok(a)) return 0;
         a = g_rd32(a + 4); if (!g_ok(a)) return 0;
         a = g_rd32(a); if (!g_ok(a) || a < 0x17FCu) return 0;
         a -= 0x17FCu; return g_ok(a) ? a : 0;
@@ -70,7 +71,11 @@ static uint32_t g_player(void)
 }
 
 /* ------------------------------------------------------------------ protocol (both current ends are x64 Windows: native LE) */
+#ifdef GF_REGION_MAPPED   /* another release (gf_region.h): its game addresses differ, so never pair it with the EU one */
+#define COOP_BUILD_ID UINT64_C(0x4746424C55533043) /* BLUS30023 co-op contract C */
+#else
 #define COOP_BUILD_ID UINT64_C(0x4746424C45533043) /* BLES00043 co-op contract C */
+#endif
 enum { COOP_MAGIC = 0x4F434647u /* "GFCO" */, COOP_V1 = 1, COOP_V2 = 2 };
 enum { PK_HELLO = 1, PK_WELCOME, PK_STATE, PK_BYE, PK_FULL, PK_EVENT, PK_PING, PK_PONG, PK_REJECT, PK_ACK, PK_BLOB, PK_PSTATE, PK_PBLOB };
 /* v1058D: event types < 0x100 are internal to gf_coop.c (never reach the game handler) */
@@ -407,7 +412,7 @@ static void cam_stamp(state_body* st)
     if (s_cam_tx < 0) { const char* e = getenv("GF_COOP_SHARED_VIEW"); s_cam_tx = !(e && *e == '0'); }
     if (!s_cam_tx || !st->valid) return;
     __try {
-        const uint32_t toc = 0x00B4BF60u, px = g_rd32(toc + 0x980u), pz = g_rd32(toc + 0x984u);
+        const uint32_t toc = GA(00B4BF60), px = g_rd32(GA(00B4C8E0) /* TOC+0x980 */), pz = g_rd32(GA(00B4C8E4) /* TOC+0x984 */);
         float fx, fz, l;
         if (!g_ok(px) || !g_ok(pz)) return;
         fx = g_rdf(px); fz = g_rdf(pz); l = fx * fx + fz * fz;
@@ -425,7 +430,7 @@ static int cam_get(LONG h, LONG ok, ULONGLONG ms, float* fx, float* fz)
 int gf_coop_local_cam(float* fx, float* fz)   /* v1071D: OUR camera forward (x, z) from the game's view-test cache, 1 = valid */
 {
     __try {
-        const uint32_t toc = 0x00B4BF60u, px = g_rd32(toc + 0x980u), pz = g_rd32(toc + 0x984u);
+        const uint32_t toc = GA(00B4BF60), px = g_rd32(GA(00B4C8E0) /* TOC+0x980 */), pz = g_rd32(GA(00B4C8E4) /* TOC+0x984 */);
         float x, z, l;
         if (!g_ok(px) || !g_ok(pz)) return 0;
         x = g_rdf(px); z = g_rdf(pz); l = x * x + z * z;

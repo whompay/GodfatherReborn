@@ -15,6 +15,7 @@
  *    count u16 +0xE20; else bank B at +0x740, count u16 +0xE22), entries 0x48 bytes.
  */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
@@ -34,17 +35,17 @@ extern uint8_t* vm_base;
 extern int gf_coop_mode(void);        /* 0 off, 1 host, 2 join, 3 echo */
 extern int gf_coop_connected(void);
 
-#define MV_MISSION_LISTENER_VT 0x10050A14u
-#define MV_MISSION_VT          0x100509A0u
+#define MV_MISSION_LISTENER_VT GA(10050A14)
+#define MV_MISSION_VT          GA(100509A0)
 /* v1119M: CheckpointMission (class 44D54DA4, factory func_00022204 -> ctor func_00070B7C over the Mission base func_00358608) has its
  * OWN vtable 0x10041AA0 (listener +0x30 = vt+0x74 = 0x10041B14). The act-1 tutorial (t1_load_mission subs 10041B14, l30) and most
  * story missions are CheckpointMissions -> v1073H never saw them ("mission objects found 0"). Accept both classes. */
-#define MV_CPMISSION_VT          0x10041AA0u
-#define MV_CPMISSION_LISTENER_VT 0x10041B14u
+#define MV_CPMISSION_VT          GA(10041AA0)
+#define MV_CPMISSION_LISTENER_VT GA(10041B14)
 static int is_mission_vt(uint32_t vt) { return vt == MV_MISSION_VT || vt == MV_CPMISSION_VT; }
 static int is_mission_listener_vt(uint32_t vt) { return vt == MV_MISSION_LISTENER_VT || vt == MV_CPMISSION_LISTENER_VT; }
-#define MV_OBJECTIVE_VT        0x10044880u
-#define MV_OBJMGR_PTR          0x101EC598u
+#define MV_OBJECTIVE_VT        GA(10044880)
+#define MV_OBJMGR_PTR          GA(101EC598)
 #define MV_OBJMGR_SIZE         0xE40u
 #define MV_RODATA_LO           0x10000000u
 #define MV_RODATA_HI           0x1003F6E0u
@@ -336,7 +337,7 @@ static void tick_body(void)
  *        20 s -> lockstep switches itself OFF on the joiner (its own events flow again) with a WARNING line.
  * GF_COOP_MISSION=0 (default) = tracer only. GF_COOP_MISSION_INJECT_TEST=<name>[:<sec>] = inject one named event (any mode, echo
  * self-test of the injection path). */
-#define GAME_TOC 0x00B4BF60u
+#define GAME_TOC GA(00B4BF60)
 static int s_mi = -1, s_auto_off = 0; static char s_itest[96]; static int s_itest_s = 60, s_itest_done = 0;
 static __declspec(thread) int t_injecting;
 static volatile LONG st_tx_ev, st_tx_batches, st_tx_drop, st_rx_ev, st_inj, st_inj_unmatched, st_inj_nosub, st_inj_fault, st_supp, st_rx_state;
@@ -432,7 +433,7 @@ static int gcall2(uint32_t addr, uint64_t a0, uint64_t a1)
 static uint32_t event_of(uint32_t h)   /* registry hash table lookup (func_00455074 walk), 0 = no such event here */
 {
     uint32_t pv, tbl, n, arr, node;
-    if (!safe32(GAME_TOC + 0x64B8u, &pv) || !safe32(pv, &tbl) || !safe32(tbl + 4, &n) || !n || !safe32(tbl + 8, &arr)) return 0;
+    if (!safe32(GA(00B52418) /* TOC+0x64B8 */, &pv) || !safe32(pv, &tbl) || !safe32(tbl + 4, &n) || !n || !safe32(tbl + 8, &arr)) return 0;
     if (!safe32(arr + 4u * (h % n), &node)) return 0;
     for (int k = 0; node && k < 256; k++) { uint32_t nh, ev; if (!safe32(node, &nh)) return 0; if (nh == h) return safe32(node + 4, &ev) ? ev : 0; if (!safe32(node + 8, &node)) return 0; }
     return 0;
@@ -448,7 +449,7 @@ static int inject(uint32_t h)   /* 1 dispatched, 0 unmatched / no subscribers, -
     __try { const uint8_t m8[8] = { (uint8_t)(ev >> 24), (uint8_t)(ev >> 16), (uint8_t)(ev >> 8), (uint8_t)ev, 0, 0, 0, 0 }; memset(vm_base + msg, 0, 48); memcpy(vm_base + msg, m8, 8); }   /* v1073H: zero the payload */
     __except (EXCEPTION_EXECUTE_HANDLER) { return -1; }
     t_injecting = 1;
-    { const int ok = gcall2(0x00455878u, msg, 0); t_injecting = 0; if (!ok) return -1; }
+    { const int ok = gcall2(GA(00455878), msg, 0); t_injecting = 0; if (!ok) return -1; }
     st_inj++; return 1;
 }
 void gf_coop_mission_tick(void)   /* main PPU thread (gf_coop_glue tick, v1072S) */
@@ -558,7 +559,7 @@ int gf_coop_host_mission_active(void)   /* host: our mission; joiner: the host's
 }
 static int mission_scan(uint32_t* first)
 {
-    static const uint32_t hs[] = { 0x101EC1E8u, 0x101EC1E0u, 0x101EC1D8u, 0x101EC1C8u };
+    static const uint32_t hs[] = { GA(101EC1E8), GA(101EC1E0), GA(101EC1D8), GA(101EC1C8) };
     int n = 0; *first = 0;
     for (int i = 0; i < (int)(sizeof hs / sizeof hs[0]); i++) {
         uint32_t ev = 0, node = 0;
@@ -585,7 +586,7 @@ static int objectives(int* nobj, int* ndone)
         *nobj = c; }
     return 1;
 }
-static int32_t money_now(void) { uint32_t mgr = 0, v = 0; if (!safe32(0x101D985Cu, &mgr) || !mgr || !safe32(mgr + 0x24u, &v)) return -1; return (int32_t)v; }
+static int32_t money_now(void) { uint32_t mgr = 0, v = 0; if (!safe32(GA(101D985C), &mgr) || !mgr || !safe32(mgr + 0x24u, &v)) return -1; return (int32_t)v; }
 static void hm_send(const mhud* m) { gf_coop_send_event(GF_COOP_EV_MISSION_HUD, m, (int)sizeof *m); }
 static void hm_on_event(uint16_t type, const void* data, int len)   /* co-op thread (legacy handler: the host's traffic) */
 {
@@ -712,7 +713,7 @@ static void hm_tick(void)   /* main PPU thread, from gf_coop_mission_tick */
         if (at && m.seq && m.seq != s_last_seq_applied && !m.active) {   /* a mission just ended on the host */
             s_last_seq_applied = m.seq;
             if (m.result == 1 && m.reward > 0) { uint32_t mgr = 0; const int32_t cur = money_now();
-                if (cur >= 0 && safe32(0x101D985Cu, &mgr) && mgr) { long long v = (long long)cur + m.reward; if (v > 99999995) v = 99999995; gcall2(0x002EB6F8u, mgr, (uint64_t)(int64_t)(int32_t)v); }
+                if (cur >= 0 && safe32(GA(101D985C), &mgr) && mgr) { long long v = (long long)cur + m.reward; if (v > 99999995) v = 99999995; gcall2(GA(002EB6F8), mgr, (uint64_t)(int64_t)(int32_t)v); }
                 printf("[mission-host] v1073H host PASSED a mission -> our reward +$%d (money %d -> %d)\n", m.reward, cur, money_now()); fflush(stdout); }
             else { printf("[mission-host] v1073H host mission ended (%s)\n", m.result == 2 ? "quit" : m.result == 1 ? "passed, no reward" : "failed / unloaded"); fflush(stdout); }
             InterlockedExchange(&s_ban_kind, m.result); s_ban_reward = m.reward; InterlockedExchange(&s_ban_until_lo, (LONG)(uint32_t)(t + 8000)); }
@@ -782,7 +783,7 @@ int gf_stream_toc_find(const char* sub, char out[][128], int max, int log)   /* 
 {
     uint32_t mgr = 0, nsets = 0; int n = 0; char lsub[64]; int j;
     for (j = 0; sub[j] && j < 63; j++) lsub[j] = (char)tolower((unsigned char)sub[j]); lsub[j] = 0;
-    if (!safe32(0x10180F58u, &mgr) || !mgr || !safe32(mgr + 0x2264u + 0x80u, &nsets) || !nsets || nsets > 32) return 0;
+    if (!safe32(GA(10180F58), &mgr) || !mgr || !safe32(mgr + 0x2264u + 0x80u, &nsets) || !nsets || nsets > 32) return 0;
     for (uint32_t si = 0; si < nsets; si++) { uint32_t set = 0, pfx = 0; uint8_t c2[2]; char prefix[96];
         if (!safe32(mgr + 0x2264u + 4 * si, &set) || !set || !safe32(set + 8, &pfx) || !safe_copy(c2, set + 0x10, 2)) continue;
         gstr2(pfx, prefix, sizeof prefix);
@@ -798,11 +799,11 @@ int gf_stream_toc_find(const char* sub, char out[][128], int max, int log)   /* 
 uint32_t gf_stream_load(const char* name)   /* main PPU thread: LoadStream (func_004B9D80(mgr, name, 0,0,0,0, f1 = 32768)) */
 {
     uint32_t mgr = 0, buf; size_t l = strlen(name);
-    if (!g_active_ctx || l > 120 || !safe32(0x10180F58u, &mgr) || !mgr) return 0;
+    if (!g_active_ctx || l > 120 || !safe32(GA(10180F58), &mgr) || !mgr) return 0;
     buf = (((uint32_t)g_active_ctx->gpr[1] - 0x900u) & ~0xFu);
     if (!ea_ok(buf, 128)) return 0;
     __try { memcpy(vm_base + buf, name, l + 1); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
-    return (uint32_t)gcallf6(0x004B9D80u, mgr, buf, 32768.0);
+    return (uint32_t)gcallf6(GA(004B9D80), mgr, buf, 32768.0);
 }
 static void igc_test_tick(void)   /* main PPU thread */
 {

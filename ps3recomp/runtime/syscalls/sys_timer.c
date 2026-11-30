@@ -3,6 +3,7 @@
  */
 
 #include "sys_timer.h"
+#include "../title_ea.h"   /* title addresses -> the running release (PS3_USLEEP_CAP) */
 #include "sys_event.h"
 #include "../memory/vm.h"
 #include <stdlib.h>   /* getenv -- an implicit decl returns int, truncating the pointer */
@@ -240,7 +241,7 @@ int64_t sys_timer_usleep(ppu_context* ctx)
               char* end; unsigned long lr = strtoul(e, &end, 16);
               if (*end != ':') break;
               unsigned long us = strtoul(end + 1, &end, 10);
-              if (lr && us) { s_cap_lr[n] = (uint32_t)lr; s_cap_us[n] = (uint32_t)us; n++; }
+              if (lr && us) { s_cap_lr[n] = title_ea((uint32_t)lr); s_cap_us[n] = (uint32_t)us; n++; }   /* title_ea: other releases */
               e = (*end == ',') ? end + 1 : end;
           }
           s_cap_n = n;

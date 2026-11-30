@@ -16,6 +16,7 @@
  * Env: GF_COOP_VEH=0 off (old car path), GF_COOP_VEH_DRIVE, _KP, _KR, _SNAP, _LOG. Log [coop-vehicle] every 10 s.
  * Threads: everything on the main PPU thread (gf_proxy_tick / drive_one), except on_event (co-op thread: copy only). */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -38,8 +39,8 @@ extern int gf_coop_connected(void);
 
 int  gf_coop_world_netid_of(uint32_t ent);   /* H (host) */
 uint32_t gf_coop_world_ent_of(uint16_t netid);   /* H (host); weak default below (v1064K3 prototype) */
-enum { GAME_TOC = 0x00B4BF60u, HK_TOC = 0x00B5BF60u };
-enum { HK_SET_LINVEL = 0x0076FF90u, HK_SET_ANGVEL = 0x00770064u };
+enum { GAME_TOC = GA(00B4BF60), HK_TOC = GA(00B5BF60) };
+enum { HK_SET_LINVEL = GA(0076FF90), HK_SET_ANGVEL = GA(00770064) };
 enum { EV_VEH_STATE = 0x0140 };
 enum { VS_MAX = 64 };
 
@@ -132,7 +133,7 @@ static int write_f(uint32_t ea, float f)
 static uint32_t player(void)
 {
     uint32_t a;
-    if (!read_u32(0x10181290u, &a) || !ea_range(a, 8)) return 0;
+    if (!read_u32(GA(10181290), &a) || !ea_range(a, 8)) return 0;
     if (!read_u32(a + 4, &a) || !ea_range(a, 4)) return 0;
     if (!read_u32(a, &a) || a < 0x17FCu) return 0;
     a -= 0x17FCu;
@@ -312,7 +313,7 @@ static int quat_game(uint32_t buf, const float m[12], float q[4])
         if (!write_f(buf + 0x80u + (uint32_t)(c * 16 + 12), 0.0f)) return 0;
     }
     for (int k = 0; k < 4; k++) if (!write_f(buf + 0xB0u + (uint32_t)(k * 4), 0.0f)) return 0;
-    gcall_toc(0x00871CD0u, HK_TOC, buf + 0xB0u, buf + 0x80u, 0, 0, 0);
+    gcall_toc(GA(00871CD0), HK_TOC, buf + 0xB0u, buf + 0x80u, 0, 0, 0);
     if (s_call_fail != before) return 0;
     for (int k = 0; k < 4; k++) { if (!read_f(buf + 0xB0u + (uint32_t)(k * 4), &q[k]) || !isfinite(q[k])) return 0; l += q[k] * q[k]; }
     return l > 0.9f && l < 1.1f;
@@ -327,7 +328,7 @@ static int set_body_xform(uint32_t b, const float m[12])
             for (int k = 0; k < 3; k++) if (!isfinite(m[r * 3 + k]) || !write_f(buf + 0x80u + (uint32_t)(r * 16 + k * 4), m[r * 3 + k])) return 0;
             if (!write_f(buf + 0x80u + (uint32_t)(r * 16 + 12), r == 3 ? 1.0f : 0.0f)) return 0;
         }
-        gcall_toc(0x0076FEE0u, HK_TOC, b, buf + 0x80u, 0, 0, 0);
+        gcall_toc(GA(0076FEE0), HK_TOC, b, buf + 0x80u, 0, 0, 0);
         return s_call_fail == before;
     }
     for (int k = 0; k < 9; k++) if (!isfinite(m[k])) return 0;
@@ -344,7 +345,7 @@ static int set_body_xform(uint32_t b, const float m[12])
     }
     if (s_qgame) { if (!quat_game(buf, m, q)) return 0; }
     for (int k = 0; k < 4; k++) if (!write_f(buf + 0x70u + (uint32_t)(k * 4), q[k])) return 0;
-    gcall_toc(0x0076FEE0u, HK_TOC, b, buf + 0x70u, 0, 0, 0);
+    gcall_toc(GA(0076FEE0), HK_TOC, b, buf + 0x70u, 0, 0, 0);
     st_qfix++;
     return s_call_fail == before;
 }
@@ -711,7 +712,7 @@ static int mres_on(void)
 static int mreg_res_of(const uint8_t want[16], uint32_t* res_out)
 {
     uint32_t tab = 0, bk = 0, n = 0; long budget = 300000;
-    if (!read_u32(0x101F3670u, &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return 0;
+    if (!read_u32(GA(101F3670), &tab) || !ea_range(tab, 8) || !read_u32(tab, &bk) || !read_u32(tab + 4, &n)) return 0;
     if (!ea_range(bk, 4) || n == 0 || n > (1u << 20) || !mem_access(bk, (size_t)n * 4u, 0)) return 0;
     __try {
         for (uint32_t b = 0; b < n; b++) {
@@ -733,7 +734,7 @@ static int car_set_model(uint32_t ent, const uint8_t want[16])
         uint32_t ti = 0, ty = 0;
         if (!read_u32(res + 4u, &ti) || !ea_range(ti, 0x10) || !read_u32(ti + 8u, &ty) || (ty != 0x9E3791CFu && ty != 0xF3F21004u)) { st_mfix_fail++; return 0; }
     }
-    if (!read_u32(ent, &vt) || !read_u32(vt + 0x104u, &opd) || !read_u32(opd, &fn) || fn != 0x00464890u) { st_mfix_fail++; return 0; }
+    if (!read_u32(ent, &vt) || !read_u32(vt + 0x104u, &opd) || !read_u32(opd, &fn) || fn != GA(00464890)) { st_mfix_fail++; return 0; }
     {   uint32_t i0 = 0, m0 = 0, m1 = 0;
         read_u32(ent + 0x64u, &i0); if (ea_range(i0, 0x20)) read_u32(i0 + 0x10u, &m0);
         if (!call_virtual(ent, 0x104u, res, 0, 0, 0)) { st_mfix_fail++; return 0; }   /* v1070C2: vt+0x104(registry node) = the game's own path (iMsgManagedEntityCreated: func_004596B8(GUID) -> vt+0x104) */
@@ -939,9 +940,9 @@ static int car_damage_send(uint32_t target, float dmg, uint32_t attacker)
 {
     float m[12]; uint32_t d, q = 0, ty = 0, tq = 0; int before = s_call_fail;
     if (!target || !(dmg > 0.0f) || !isfinite(dmg) || !read_xf12(target, m)) return 0;
-    d = (uint32_t)gcall_toc(0x000283D4u, GAME_TOC, 0x3C, 0, 0, 0, 0);
+    d = (uint32_t)gcall_toc(GA(000283D4), GAME_TOC, 0x3C, 0, 0, 0, 0);
     if (!ea_range(d, 0x3C) || !mem_access(d, 0x3C, 1)) { st_dmg_fail++; return 0; }
-    gcall_toc(0x002951CCu, GAME_TOC, d, 0, 0, 0, 0);
+    gcall_toc(GA(002951CC), GAME_TOC, d, 0, 0, 0, 0);
     if (s_call_fail != before) { st_dmg_fail++; return 0; }
     __try {
         for (int k = 0; k < 3; k++) { uint32_t u; memcpy(&u, &m[9 + k], 4); wr32(d + 0xCu + 4u * (uint32_t)k, u); wr32(d + 0x18u + 4u * (uint32_t)k, u); }
@@ -949,8 +950,8 @@ static int car_damage_send(uint32_t target, float dmg, uint32_t attacker)
         wr32(d + 0x28u, 0);
         if (attacker) { const uint32_t hd = attacker + 0x38u; wr32(d + 4, hd); wr32(d + 8, rd32(hd + 4)); wr32(hd + 4, d + 4); }
     } __except (EXCEPTION_EXECUTE_HANDLER) { st_dmg_fail++; return 0; }
-    if (!read_u32(GAME_TOC + 0xD00u, &tq) || !read_u32(tq, &q) || !read_u32(GAME_TOC + 0xD04u, &ty) || ty != 0x101DB968u) { st_dmg_fail++; return 0; }
-    { const uint64_t a[6] = { q, ty, target + 0x30u, 0, d, 0 }; gcall6(0x00473FD4u, GAME_TOC, a, 0.0); }
+    if (!read_u32(GA(00B4CC60) /* TOC+0xD00 */, &tq) || !read_u32(tq, &q) || !read_u32(GA(00B4CC64) /* TOC+0xD04 */, &ty) || ty != GA(101DB968)) { st_dmg_fail++; return 0; }
+    { const uint64_t a[6] = { q, ty, target + 0x30u, 0, d, 0 }; gcall6(GA(00473FD4), GAME_TOC, a, 0.0); }
     if (s_call_fail != before) { st_dmg_fail++; return 0; }
     return 1;
 }
@@ -1016,8 +1017,8 @@ static void input_redirect(vstate* v, uint32_t p, uint32_t s)
     uint32_t di = 0, dvt = 0, cur = 0, cl, cvt = 0, svt = 0; uint16_t rc = 0;
     v->redir = -1;
     if (!s_redir) return;
-    if (!read_u32(p + 0x20u, &di) || !ea_range(di, 0x20) || !read_u32(di, &dvt) || dvt != 0x1005E818u || !read_u32(di + 0x18u, &cur) || cur != s || !rd16_(s + 6u, &rc) || rc < 2 || !read_u32(s, &svt)) { st_in_redir_fail++; return; }
-    cl = (uint32_t)gcall_toc(0x00432F20u, GAME_TOC, s, 0, 0, 0, 0);
+    if (!read_u32(p + 0x20u, &di) || !ea_range(di, 0x20) || !read_u32(di, &dvt) || dvt != GA(1005E818) || !read_u32(di + 0x18u, &cur) || cur != s || !rd16_(s + 6u, &rc) || rc < 2 || !read_u32(s, &svt)) { st_in_redir_fail++; return; }
+    cl = (uint32_t)gcall_toc(GA(00432F20), GAME_TOC, s, 0, 0, 0, 0);
     if (!ea_range(cl, 0x1C) || !mem_access(cl, 0x1C, 1) || !read_u32(cl, &cvt) || cvt != svt) { st_in_redir_fail++; return; }
     if (!wr16_(cl + 6u, 1) || !wr16_(s + 6u, (uint16_t)(rc - 1)) || !wr32_(di + 0x18u, cl)) { st_in_redir_fail++; return; }
     v->redir = 1; v->di = di; v->s_orig = s; v->s_clone = cl; st_in_redir++;
@@ -1105,7 +1106,7 @@ static void e70_apply(vstate* v, uint32_t ent, uint32_t b, ULONGLONG now)
         if (read_u32(ent + 0x7C4u, &f7c4) && (f7c4 & 0x40u) && (((f7c4 & 0x80u) != 0) != ((v->in_fl & 0x20u) != 0))) {
             if (wr32_(ent + 0x7C4u, f7c4 ^ 0x80u)) { wr32_(ent + 0x7C0u, 0); st_sir_set++; } }
         if (read_u32(ent + 0x614u, &h614) && ((h614 != 0) != ((v->in_fl & 0x40u) != 0)) && now - v->plt_at >= 1500) {
-            v->plt_at = now; gcall_toc(0x002CE054u, GAME_TOC, ent, (v->in_fl & 0x40u) ? 1u : 0u, 0, 0, 0); st_plt_set++; }
+            v->plt_at = now; gcall_toc(GA(002CE054), GAME_TOC, ent, (v->in_fl & 0x40u) ? 1u : 0u, 0, 0, 0); st_plt_set++; }
     }
 }
 static int status_shared(const vstate* self, uint32_t s, ULONGLONG now)

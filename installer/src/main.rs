@@ -347,13 +347,38 @@ fn eboot_hash_check(s: &Session, elf: &Path, lock: Option<&lock::Lock>) -> Resul
         expected.push(e);
     }
     if !expected.is_empty() && !expected.contains(&sha) {
-        let msg = "this EBOOT.elf is not the version the port was made from (expected the European release BLES00043, v1.01 disc executable)";
+        let msg = "this EBOOT.elf is not one the port supports (the European BLES00043 v1.01 disc executable, or a release listed in installer/regions)";
         if !s.o.force {
             bail!("{msg}.\n    --force tries anyway; expect the patch step to fail.");
         }
         util::warn(msg);
     }
     Ok(sha)
+}
+
+/// Other releases of the game (installer/regions): the pipeline's `region-patches` step carries installer/patches
+/// over to the player's release and writes the result to .installer/region/<first 16 hex digits of the sha256 of
+/// installer/generated.lock>/ (generated.lock + patches/). That set is used instead of installer/ when it exists for
+/// the current installer/generated.lock, so a changed patch set never meets a stale translation.
+fn region_patch_set(s: &Session) -> Result<Option<(PathBuf, lock::Lock)>> {
+    let eu = s.installer_dir.join("generated.lock");
+    if !eu.is_file() {
+        return Ok(None);
+    }
+    let h = hash::sha256_file(&eu)?;
+    let d = s.root.join(".installer").join("region").join(&h[..16]);
+    Ok(lock::Lock::load(&d.join("generated.lock"))?.map(|l| (d, l)))
+}
+
+/// The generated files already match the port's patch set (installer/'s, or the one carried over to this release).
+fn patch_set_satisfied(s: &Session, lock: &lock::Lock) -> Result<bool> {
+    if pipeline::lock_satisfied(&s.root, lock)? {
+        return Ok(true);
+    }
+    match region_patch_set(s)? {
+        Some((_, l)) => pipeline::lock_satisfied(&s.root, &l),
+        None => Ok(false),
+    }
 }
 
 fn cmd_install(s: &Session) -> Result<()> {
@@ -375,7 +400,7 @@ fn cmd_install(s: &Session) -> Result<()> {
     // A tree whose generated files are already final (the maintainer's own tree, or an earlier
     // install that finished) only needs building.
     util::heading("Checking the generated sources");
-    let ready = !s.o.regen && pipeline::lock_satisfied(&s.root, &lock)?;
+    let ready = !s.o.regen && patch_set_satisfied(s, &lock)?;
     if ready {
         util::info(&format!(
             "All {} generated files already match the port's patch set.",
@@ -442,7 +467,15 @@ fn cmd_install(s: &Session) -> Result<()> {
                 .filter(|st| failed.contains(&st.id))
                 .flat_map(|st| st.outputs.clone())
                 .collect();
-        pipeline::apply_lock(&s.m, &s.root, &s.installer_dir, &lock, &tolerate)?;
+        let region = region_patch_set(s)?;
+        let (pdir, plock) = match &region {
+            Some((d, l)) => {
+                util::info(&format!("Using the patch set carried over to this release of the game ({})", d.display()));
+                (d.as_path(), l)
+            }
+            None => (s.installer_dir.as_path(), &lock),
+        };
+        pipeline::apply_lock(&s.m, &s.root, pdir, plock, &tolerate)?;
         let state_path = s.root.join(".installer").join("state");
         let mut st = lock::State::load(&state_path);
         st.applied = true;
@@ -625,7 +658,7 @@ fn cmd_update(s: &Session) -> Result<()> {
     let m = Manifest::load(&s.installer_dir.join("godfather.toml"))?;
     let lock = lock::Lock::load(&s.installer_dir.join("generated.lock"))?
         .ctx(|| "the update has no installer/generated.lock")?;
-    let regen = !pipeline::lock_satisfied(&s.root, &lock)?;
+    let regen = !patch_set_satisfied(s, &lock)?;
     if regen {
         util::info("The port's patches changed: the game code is regenerated from your files (a few minutes).");
     }

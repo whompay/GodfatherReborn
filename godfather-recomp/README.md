@@ -1,7 +1,8 @@
 # The Godfather: The Don's Edition recomp
 
 Early native Windows port of the European PS3 release (`BLES00043`) using
-`ps3recomp`.
+`ps3recomp`. The US release (`BLUS30023`) is carried over from it at install time (`gf_region.h`,
+`tools/gf_region.py`, `installer/README.md` "Other releases").
 
 ## Current state
 

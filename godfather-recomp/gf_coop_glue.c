@@ -7,6 +7,7 @@
  * gf_coop_after_anim() runs on the main PPU thread right after an entity's animation update (hand edit in
  * ppu_recomp_002.cpp func_0046316C); the blob handler runs on the co-op thread and only copies. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -32,7 +33,7 @@ static uint32_t rd32(uint32_t ea) { const uint8_t* p = vm_base + ea; return ((ui
 static int ok(uint32_t ea) { return ea >= 0x10000u && ea < 0xF0000000u; }
 static uint32_t player(void)
 {
-    __try { uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+    __try { uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
             if (!ok(a) || a < 0x17FCu) return 0; a -= 0x17FCu; return ok(a) ? a : 0; }
     __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }

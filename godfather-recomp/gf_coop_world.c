@@ -17,6 +17,7 @@
  * Echo: proxies are offset by GF_COOP_WORLD_ECHO_OFS m along world X (default 2.5) so every ped gets a visible twin.
  * GF_COOP_WORLD=0 = off. Log [coop-world]. */
 #include "gf_coop_world.h"
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1708,26 +1709,26 @@ static void tod_probe_tick(void)
             if (!gf_memq_access(vm_base, s_tod_scan, 0x10000, 0)) continue;
             __try { const uint8_t* p = vm_base + s_tod_scan;
                 for (uint32_t o = 0; o < 0x10000u && s_tod_n < 8; o += 4) { if (p[o] != 0x10) continue; { const uint32_t v = tod_be32(p + o);
-                    if (v == 0x10069C08u || v == 0x1004AFF0u) { s_tod_ea[s_tod_n] = s_tod_scan + o; s_tod_vt[s_tod_n] = v; s_tod_n++; } } } }
+                    if (v == GA(10069C08) || v == GA(1004AFF0)) { s_tod_ea[s_tod_n] = s_tod_scan + o; s_tod_vt[s_tod_n] = v; s_tod_n++; } } } }
             __except (EXCEPTION_EXECUTE_HANDLER) { }
         }
         if (s_tod_scan >= 0x60000000u) { s_tod_state = 2; next = now;
-            printf("[coop-tod] v1064I scan done: %d instance(s)", s_tod_n); for (int i = 0; i < s_tod_n; i++) printf(" %s@%08X", s_tod_vt[i] == 0x10069C08u ? "TOD" : "WEATHER", s_tod_ea[i]);
+            printf("[coop-tod] v1064I scan done: %d instance(s)", s_tod_n); for (int i = 0; i < s_tod_n; i++) printf(" %s@%08X", s_tod_vt[i] == GA(10069C08) ? "TOD" : "WEATHER", s_tod_ea[i]);
             printf("\n"); fflush(stdout); }
         return;
     }
     if (now < next || dumps >= 40) return;
     next = now + 10000; dumps++;
-    for (int i = 0; i < s_tod_n && i < 8; i++) { uint32_t w[64]; const int nw = s_tod_vt[i] == 0x10069C08u ? 0xE0 / 4 : 0xC8 / 4; char line[900]; int pos = 0, nch = 0;
+    for (int i = 0; i < s_tod_n && i < 8; i++) { uint32_t w[64]; const int nw = s_tod_vt[i] == GA(10069C08) ? 0xE0 / 4 : 0xC8 / 4; char line[900]; int pos = 0, nch = 0;
         if (!gf_memq_access(vm_base, s_tod_ea[i], (size_t)nw * 4, 0)) continue;
         __try { for (int k = 0; k < nw; k++) w[k] = tod_be32(vm_base + s_tod_ea[i] + 4u * (uint32_t)k); } __except (EXCEPTION_EXECUTE_HANDLER) { continue; }
-        if (w[0] != s_tod_vt[i]) { printf("[coop-tod] v1064I %08X no longer a %s (vt %08X)\n", s_tod_ea[i], s_tod_vt[i] == 0x10069C08u ? "TOD" : "WEATHER", w[0]); s_tod_vt[i] = 0; continue; }
+        if (w[0] != s_tod_vt[i]) { printf("[coop-tod] v1064I %08X no longer a %s (vt %08X)\n", s_tod_ea[i], s_tod_vt[i] == GA(10069C08) ? "TOD" : "WEATHER", w[0]); s_tod_vt[i] = 0; continue; }
         for (int k = 0; k < nw && pos < (int)sizeof line - 40; k++) {
             if (s_tod_have[i] && w[k] == s_tod_prev[i][k]) continue;
             if (s_tod_have[i]) { float f; memcpy(&f, &w[k], 4); pos += snprintf(line + pos, sizeof line - (size_t)pos, " +%02X:%08X(%g)", k * 4, w[k], (double)f); }
             else pos += snprintf(line + pos, sizeof line - (size_t)pos, " %08X", w[k]);
             nch++; }
-        printf("[coop-tod] v1064I %s@%08X t=%llus %s:%s\n", s_tod_vt[i] == 0x10069C08u ? "TOD" : "WEATHER", s_tod_ea[i], (unsigned long long)((now - start) / 1000),
+        printf("[coop-tod] v1064I %s@%08X t=%llus %s:%s\n", s_tod_vt[i] == GA(10069C08) ? "TOD" : "WEATHER", s_tod_ea[i], (unsigned long long)((now - start) / 1000),
                s_tod_have[i] ? "changed" : "full", nch ? line : " (none)");
         memcpy(s_tod_prev[i], w, (size_t)nw * 4); s_tod_have[i] = 1; }
     fflush(stdout);
@@ -1741,7 +1742,7 @@ static void tod_probe_tick(void)
  * game second), decoded into +0x7C..+0x88 whenever +0x74 != +0x68. Host: EV 0x0126 {u8 'T', u8 ver 1, 18 BE words +0x4C..+0x90}
  * every 2 s. Guest: if |host - guest| > 30 game seconds -> copy +0x4C..+0x5C, +0x68, +0x6C and the cache +0x74..+0x88 (the
  * rate fields +0x8C / +0x90 stay local). Echo: decode + log only (one shared clock). Log "[coop-tod] v1064I3 ...". */
-enum { GF_COOP_EV_WORLD_TOD = 0x0126, TOD_CLOCK_PTR = 0x101D97FCu, TOD_NW = 18 };
+enum { GF_COOP_EV_WORLD_TOD = 0x0126, TOD_CLOCK_PTR = GA(101D97FC), TOD_NW = 18 };
 static uint32_t tod_clock(void)
 {
     uint32_t c = 0;
@@ -1803,7 +1804,7 @@ static void wtest_tp_tick(void)
     {   static int god = -1; static ULONGLONG gt;   /* GF_COOP_WTEST_GOD=1 (rig aid): local player health kept at its max (rig spawns next to hostile gangsters) */
         if (god < 0) { const char* e = getenv("GF_COOP_WTEST_GOD"); god = e && *e == '1'; if (god) { printf("[coop-world] v1127W test god mode ON (GF_COOP_WTEST_GOD)\n"); fflush(stdout); } }
         if (god && now - gt >= 100) { uint32_t a = 0, pl = 0; float hp = 0, mx = 0; gt = now;
-            __try { a = wt_rd(0x10181290u); a = a >= 0x10000u ? wt_rd(a + 4) : 0; a = a >= 0x10000u ? wt_rd(a) : 0; if (a >= 0x17FCu + 0x10000u) pl = a - 0x17FCu; } __except (EXCEPTION_EXECUTE_HANDLER) { pl = 0; }
+            __try { a = wt_rd(GA(10181290)); a = a >= 0x10000u ? wt_rd(a + 4) : 0; a = a >= 0x10000u ? wt_rd(a) : 0; if (a >= 0x17FCu + 0x10000u) pl = a - 0x17FCu; } __except (EXCEPTION_EXECUTE_HANDLER) { pl = 0; }
             if (pl && rd_hp(pl, &hp) && hp > 0.0f) { uint32_t u = wt_rd(pl + 0x14CCu); memcpy(&mx, &u, 4); if (!(mx > 100.0f && mx < 1e5f)) mx = 1500.0f; if (hp < mx) wr_hp(pl, mx); } } }
     if (!on || now < next) return;
     next = now + 200;
@@ -1817,7 +1818,7 @@ static void wtest_tp_tick(void)
       n = sscanf(bf, "%f %f %f %f %f", &x, &y, &z, &fx, &fz);
       if (n < 3) return;
       { const float l = sqrtf(fx * fx + fz * fz); if (l > 1e-3f) { fx /= l; fz /= l; } else { fx = 0; fz = 1; } }
-      __try { a = wt_rd(0x10181290u); a = a >= 0x10000u ? wt_rd(a + 4) : 0; a = a >= 0x10000u ? wt_rd(a) : 0; if (a >= 0x17FCu + 0x10000u) pl = a - 0x17FCu; } __except (EXCEPTION_EXECUTE_HANDLER) { pl = 0; }
+      __try { a = wt_rd(GA(10181290)); a = a >= 0x10000u ? wt_rd(a + 4) : 0; a = a >= 0x10000u ? wt_rd(a) : 0; if (a >= 0x17FCu + 0x10000u) pl = a - 0x17FCu; } __except (EXCEPTION_EXECUTE_HANDLER) { pl = 0; }
       { const float m12[12] = { -fz, 0, fx, 0, 1, 0, -fx, 0, -fz, x, y, z }; const int r = pl ? gf_coop_place_char(pl, m12) : -1;
         printf("[coop-world] v1127W test teleport '%s' -> player %08X placed at %.1f %.1f %.1f facing %.2f %.2f: %d\n", bf, pl, (double)x, (double)y, (double)z, (double)fx, (double)fz, r); fflush(stdout); } }
 }

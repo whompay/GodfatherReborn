@@ -24,6 +24,7 @@
  *   after the first spawn (W2 never suppresses in echo), GF_COOP_WORLD_SUPPRESS_TEST_LEN=<s> (default 60) then off.
  */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -45,7 +46,7 @@ static int is_pup(uint32_t ent, uint32_t pup) { int r = 0; if (!ent) return 0; i
 int gf_world_is_proxy_w1default(uint32_t ent) { (void)ent; return 0; }
 #pragma comment(linker, "/alternatename:gf_world_is_proxy=gf_world_is_proxy_w1default")
 
-enum { GAME_TOC = 0x00B4BF60u, W_MAX = 512, RQ_MAX = 32 };
+enum { GAME_TOC = GA(00B4BF60), W_MAX = 512, RQ_MAX = 32 };
 typedef void (*gfn)(ppu_context*);
 
 typedef struct {
@@ -85,7 +86,7 @@ static int s_anim_dn = 0; static int32_t s_anim_d[8];   /* unmatched in-range an
  * coop-local 2026-11-05: the host synced EVERY NPC but the guest only suppressed 1004B5E8, so the street mob existed
  * twice on the guest (its own + the host's proxies). Now the host sends exactly the set the guest suppresses; NPCs
  * outside it (requester 0 mission NPCs, 1004EFD0) stay local on both sides. GF_COOP_WORLD_SYNC_ALL=1 = old behaviour. */
-static uint32_t s_amb_vt[8] = { 0x1004B5E8u, 0x1004F270u, 0x10049F90u }; static int s_amb_vt_n = 3; static int s_sync_all = 0;
+static uint32_t s_amb_vt[8] = { GA(1004B5E8), GA(1004F270), GA(10049F90) }; static int s_amb_vt_n = 3; static int s_sync_all = 0;
 static int s_sup_test = 0, s_sup_test_len = 60; static ULONGLONG s_first_spawn = 0;
 /* v1063H (agent H): coverage. The host now syncs EVERY managed ped/car (not ours / player / puppet / proxies); the guest
  * still suppresses only the ambient set (is_ambient) and PAIRS its other natives (mission / crew / police from other
@@ -201,7 +202,7 @@ static int is_ambient(uint32_t h, uint32_t owner, uint32_t req, uint32_t req_vt)
 static uint32_t player(void)
 {
     uint32_t a;
-    if (!safe32(0x10181290u, &a) || !ea_ok(a, 8)) return 0;
+    if (!safe32(GA(10181290), &a) || !ea_ok(a, 8)) return 0;
     if (!safe32(a + 4, &a) || !ea_ok(a, 4)) return 0;
     if (!safe32(a, &a) || a < 0x17FCu) return 0;
     a -= 0x17FCu;
@@ -428,7 +429,7 @@ static void resolve_guids(void)   /* func_004530A8(attrib) -> GUID pointer (as g
     for (int i = 0; i < s_n && k < 8; i++)
         if (!s_rec[i].guid_state && s_rec[i].attrib) { ents[k] = s_rec[i].ent; ats[k] = s_rec[i].attrib; k++; }
     ReleaseSRWLockShared(&s_lock);
-    for (int j = 0; j < k; j++) gps[j] = attrib_walk_ok(ats[j]) ? (uint32_t)gcall(0x004530A8u, ats[j], 0) : 0;   /* v1068Z: 0 -> guid_state 2 (no GUID) */
+    for (int j = 0; j < k; j++) gps[j] = attrib_walk_ok(ats[j]) ? (uint32_t)gcall(GA(004530A8), ats[j], 0) : 0;   /* v1068Z: 0 -> guid_state 2 (no GUID) */
     AcquireSRWLockExclusive(&s_lock);
     for (int j = 0; j < k; j++) for (int i = 0; i < s_n; i++) {
         wrec* r = &s_rec[i]; int nz = 0;
@@ -532,7 +533,7 @@ static void release_ambient(void)
         r->released = 1; todo[k++] = r->ent;
     }
     ReleaseSRWLockExclusive(&s_lock);
-    for (int i = 0; i < k; i++) { gcall(0x00455F58u, todo[i] + 0x30u, 0); InterlockedIncrement(&s_released_n); }
+    for (int i = 0; i < k; i++) { gcall(GA(00455F58), todo[i] + 0x30u, 0); InterlockedIncrement(&s_released_n); }
 }
 void gf_world_suppress_ambient(int on_)
 {
@@ -690,7 +691,7 @@ int gf_world_release_native(uint32_t ent)
         r->released = 1; go = 1; break; }
     ReleaseSRWLockExclusive(&s_lock);
     if (!go) return 0;
-    gcall(0x00455F58u, ent + 0x30u, 0); InterlockedIncrement(&s_released_n); InterlockedIncrement(&s_rel_v1070);
+    gcall(GA(00455F58), ent + 0x30u, 0); InterlockedIncrement(&s_released_n); InterlockedIncrement(&s_rel_v1070);
     return 1;
 }
 
@@ -774,7 +775,7 @@ static int pop_scale(uint32_t req, int cap)
         if ((e = getenv("GF_POP_CAR_REACH")) && atof(e) >= 0.0) s_pop_car_reach = (float)atof(e);
         printf("[pop] v1109S despawn radius floors: peds %.0f m, traffic %.0f m (GF_POP_REACH / GF_POP_CAR_REACH)\n", (double)s_pop_reach, (double)s_pop_car_reach);
         printf("[pop] v1101P street population: capacity x%.2f (max 62), despawn radius x%.2f %s (GF_POP)\n", (double)s_pop_mul, (double)s_pop_rmul, s_pop ? "ON" : "off"); fflush(stdout); }
-    if (!s_pop || cap <= 0 || !safe32(req, &vt) || vt != 0x1004B5E8u) return cap;
+    if (!s_pop || cap <= 0 || !safe32(req, &vt) || vt != GA(1004B5E8)) return cap;
     int k = -1; for (int i = 0; i < s_pop_nreq; i++) if (s_pop_req[i].req == req) { k = i; break; }
     if (k < 0 && s_pop_nreq < 24) {
         k = s_pop_nreq++; s_pop_req[k].req = req; s_pop_req[k].cap0 = cap; s_pop_req[k].r0 = s_pop_req[k].r1 = 0.0f;
@@ -885,7 +886,7 @@ float gf_pop_spawn_dist(uint32_t pos, uint32_t lr, float d)
     {   /* v1126M population per player: a spawn point nearer to another player than to us belongs to that player's population ->
          * scored as the farthest possible point (399 m); the shared view (gf_coop_npcfix.c) adds the in-view penalty. */
         int mg = 0; __try { mg = gf_coop_world_migrate_on(); } __except (EXCEPTION_EXECUTE_HANDLER) { mg = 0; }
-        if (mg && (lr == 0x00338FC4u || lr == 0x00339094u || lr == 0x00339184u || lr == 0x003391ACu || lr == 0x0033C084u || lr == 0x0033C260u)) {
+        if (mg && (lr == GA(00338FC4) || lr == GA(00339094) || lr == GA(00339184) || lr == GA(003391AC) || lr == GA(0033C084) || lr == GA(0033C260))) {
             static ULONGLONG t_rr; static gf_remote rr[GF_REMOTE_MAX]; static int nr; static float me[3]; static int me_ok; const ULONGLONG nw = GetTickCount64();
             if (nw - t_rr > 50) { float m[12]; const uint32_t pl = player(); t_rr = nw; nr = gf_world_remotes(rr, GF_REMOTE_MAX); me_ok = pl && read_world(pl, m); if (me_ok) { me[0] = m[9]; me[1] = m[10]; me[2] = m[11]; } }
             if (nr > 0 && me_ok) { uint32_t qx = 0, qz = 0; float px, pz; safe32(pos, &qx); safe32(pos + 8u, &qz); memcpy(&px, &qx, 4); memcpy(&pz, &qz, 4);
@@ -895,7 +896,7 @@ float gf_pop_spawn_dist(uint32_t pos, uint32_t lr, float d)
                             if (nw - lt > 10000) { lt = nw; printf("[migrate] v1126M population per player: spawn points refused (nearer to another player) %ld\n", n_ref); fflush(stdout); }
                             return 399.0f; } } } } } }
     if (!s_spr) return d;
-    if (!(lr == 0x00338FC4u || lr == 0x00339094u || lr == 0x00339184u || lr == 0x003391ACu || lr == 0x0033C084u || lr == 0x0033C260u)) return d;
+    if (!(lr == GA(00338FC4) || lr == GA(00339094) || lr == GA(00339184) || lr == GA(003391AC) || lr == GA(0033C084) || lr == GA(0033C260))) return d;
     if (!(d == d) || d < 0.0f) return d;
     const uint32_t ep = (uint32_t)(GetTickCount64() / 400u);
     if (pos == t_spr_pos && ep - t_spr_ep <= 1u) return t_spr_val;   /* same candidate, 2nd call (the int subtraction) -> same value */
@@ -934,7 +935,7 @@ int gf_world_ours_alive(void)
     for (int i = 0; i < s_n; i++) { wrec* r = &s_rec[i]; uint32_t vt = 0;
         if (!r->ent || !r->ours) continue;
         if (!safe32(r->ent, &vt) || vt != r->vt) { s_rec[i] = s_rec[--s_n]; i--; InterlockedIncrement(&s_stale); continue; }   /* freed / reused */
-        if (vt == 0x1005F6C8u) continue;                                                   /* destroyed (base vtable) */
+        if (vt == GA(1005F6C8)) continue;                                                   /* destroyed (base vtable) */
         if (game_alive(r) || (r->anim_ms && t - r->anim_ms < 5000)) n++; }               /* alive, or released but still animated */
     ReleaseSRWLockExclusive(&s_lock); return n;
 }
