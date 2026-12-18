@@ -385,8 +385,10 @@ static void rc_tick(void)   /* main thread */
 }
 /* hook: entry of func_00140FE4(ent, msg) (character message handler). 1 = swallow the message. Any PPU thread. */
 static volatile long st_apply_seen;
+static int gf_patrol_damage(uint32_t,uint32_t);
 int gf_coop_combat_msg(uint32_t ent, uint32_t msg)
 {
+    if(gf_patrol_damage(ent,msg)) return 1;
     if (s_gt_on) grab_note(ent, msg);   /* v1065G test window */
     if (s_hold_on == 1 && s_id_paired) __try { pair_note(ent, msg); } __except (EXCEPTION_EXECUTE_HANDLER) { }   /* v1065G grab detection */
     if (s_applying) { st_apply_seen++; return 0; }
@@ -866,8 +868,109 @@ static void on_event(uint16_t type, const void* data, int len)
         s_gend_why[k] = ge->why; s_gend_id[k] = ge->netid; InterlockedIncrement(&st_gend_rx); }
 }
 
+
+/* Single-player street patrols. Validate the lock and combat target together,
+ * since +1544 alone retains an old lock. Don't alter weak refs, damage, or
+ * scripted encounters. The normal shot path remains responsible for ammo. */
+extern void ppu_register_function(uint64_t addr, void (*fn)(ppu_context*));
+extern int gf_world_spawn_info(uint32_t,uint32_t*,uint32_t*,uint32_t*);
+extern int gf_cutscene_active(void);
+static gfn patrol_fire;
+static int patrol_debug;
+static volatile LONG patrol_log;
+static struct {uint32_t ent,instance; ULONGLONG until;} recent_aggressor[64];
+static SRWLOCK patrol_lock=SRWLOCK_INIT;
+static int patrol_street(uint32_t a,uint32_t *cls) {
+    uint32_t req=0;
+    if (!a || !gf_world_spawn_info(a,cls,NULL,&req)) return 0;
+    // The street requester also supplies unarmed crew. The local crew
+    // requester can supply the same class. Ignore mission-owned actors.
+    return req==0x1004B5E8u || (req==0x1004F270u && *cls==0xBDA2CAC1u);
+}
+extern int gf_patrol_crossing(uint32_t,uint32_t);
+static int patrol_recent(uint32_t b) {
+    uint32_t k=(b>>4)&63u,id=rd32(b+0x64);
+    AcquireSRWLockShared(&patrol_lock);
+    int active=recent_aggressor[k].ent==b && recent_aggressor[k].instance==id &&
+               GetTickCount64()<recent_aggressor[k].until;
+    ReleaseSRWLockShared(&patrol_lock);
+    return active;
+}
+static int gf_patrol_damage(uint32_t ent,uint32_t msg) {
+    if(!patrol_fire || !ea_ok(msg,8)) return 0;
+    __try {
+        if(rd32(msg)!=rd32(MSG_DAMAGE)) return 0;
+        uint32_t d=rd32(msg+4);
+        if(!acc(d,0x3C,0) || !(rdf(d+0x24)>0.0f)) return 0;
+        uint32_t a=weak(d+4),cls=0;
+        if(a==ent || !patrol_street(a,&cls)) return 0;
+        if(cls==0xA37F4AB4u) {
+            uint32_t cb=0;
+            if(rd32(d+0x28)!=2 || gf_coop_connected() || gf_cutscene_active() ||
+               ent==player() || !patrol_street(ent,&cb)) return 0;
+            if(cb!=0xBA1F9E7Bu && cb!=0x3E8BF7B3u && cb!=0x5DA5581Eu) return 0;
+            if((rd32(ent+0x5c4)&512) || patrol_recent(ent)) return 0;
+            if(patrol_debug){printf("[patrol] prevented stray police round on %08X\\n",ent);fflush(stdout);}
+            return 1;
+        }
+        uint32_t k=(a>>4)&63u,id=rd32(a+0x64);
+        AcquireSRWLockExclusive(&patrol_lock);
+        recent_aggressor[k].ent=a; recent_aggressor[k].instance=id;
+        recent_aggressor[k].until=GetTickCount64()+15000;
+        ReleaseSRWLockExclusive(&patrol_lock);
+    } __except(EXCEPTION_EXECUTE_HANDLER){}
+    return 0;
+}
+static int patrol_neutral(uint32_t weapon) {
+    uint32_t a=weak(weapon+0x134),ca=0,cb=0;
+    if(!a || rd32(a)!=0x100467C8u || !patrol_street(a,&ca) || ca!=0xA37F4AB4u ||
+       gf_coop_connected() || gf_cutscene_active()) return 0;
+    uint32_t b=weak(a+0x1544);
+    if(!b || b!=weak(a+0x1708) || b==a) return 0;
+    if(gf_patrol_crossing(a,b)) {
+        if(patrol_debug) {printf("[patrol] withheld for crossing pedestrian, target %08X\n",b);fflush(stdout);}
+        return 1;
+    }
+    if(b==player()) return 0;
+    if(!patrol_street(b,&cb)) return 0;
+    if(cb!=0xBA1F9E7Bu && cb!=0x3E8BF7B3u && cb!=0x5DA5581Eu && cb!=0xBDA2CAC1u) return 0;
+    if(rd32(b+0x5C4)&0x200u) return 0;
+    if(patrol_recent(b)) return 0;
+    if(InterlockedIncrement(&patrol_log)<=16) {
+        printf("[patrol] withheld shot by %08X at neutral street NPC %08X class %08X\n",a,b,cb);
+        fflush(stdout);
+    }
+    return 1;
+}
+static void patrol_fire_hook(ppu_context *c) {
+    int stop=0;
+    __try {
+        uint32_t w=(uint32_t)c->gpr[3];
+        if(ea_ok(w,0x200) && rd32(w+0x1EC)) stop=patrol_neutral(w);
+        if(patrol_debug && !stop) {
+            uint32_t a=weak(w+0x134);
+            if(a && rd32(a)==0x100467C8u) {
+                uint32_t b=weak(a+0x1544),cb=0,rb=0;
+                gf_world_spawn_info(b,&cb,NULL,&rb);
+                printf("[patrol] allowed %08X at %08X cls %08X req %08X drawn %d confirm %d player %d\n",a,b,cb,rb,b?!!(rd32(b+0x5C4)&512):0,b==weak(a+0x1708),b==player());fflush(stdout);
+            }
+        }
+    } __except(EXCEPTION_EXECUTE_HANDLER){stop=0;}
+    if(!stop) patrol_fire(c);
+}
+static void gf_patrol_init(void){
+    const char* option=getenv("GF_NEUTRAL");
+    if(option && *option=='0') return;
+    patrol_debug=getenv("GF_PATROL_TRACE")!=NULL;
+    patrol_fire=lookup(0xA4284);
+    if(patrol_fire) {ppu_register_function(0xA4284,patrol_fire_hook);printf("[patrol] neutral street protection active\n");fflush(stdout);}
+}
+
+
+
 void gf_coop_combat_init(void)
 {
+    gf_patrol_init();
     const char* e = getenv("GF_COOP_COMBAT"); s_on = !(e && *e == '0');
     if ((e = getenv("GF_COOP_COMBAT_TEST")) && *e == '1') s_test = 1;
     if ((e = getenv("GF_COOP_COMBAT_ECHO_HURT")) && *e == '1') s_echo_hurt = 1;

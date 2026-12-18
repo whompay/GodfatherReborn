@@ -1057,7 +1057,17 @@ static void gf_log_buffered_setup(void)
 #endif
 int main(int argc, char** argv)
 {
-    gf_load_settings_ini();   /* v1115A: before any getenv */
+    gf_load_settings_ini();
+#ifdef _WIN32
+    // Prefer lifted mixer functions and buffer brief underruns unless overridden.
+    const char* const patch[][2] = {
+        {"GF_MIX_HI","3"}, {"GF_MIX_FAST2","1"},
+        {"AUDIO_DOWNMIX_GAIN","0.54"}, {"AUDIO_LIMITER_LA_MS","3"},
+        {"AUDIO_STRETCH_LO_BLOCKS","16"}, {"AUDIO_STRETCH_MIN_BLOCKS","6"},
+        {"AUDIO_STRETCH_MAX","2.6"}, {"AUDIO_PREPAD","18"}, {"AUDIO_ACK_WAIT_US","19000"}
+    };
+    for (const auto &kv : patch) if (!getenv(kv[0])) _putenv_s(kv[0],kv[1]);
+#endif
 #ifdef _WIN32
     gf_log_buffered_setup();  /* v1129L: GF_LOG_BUFFERED (settings.ini may set it) */
 #endif

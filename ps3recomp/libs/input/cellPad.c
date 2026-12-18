@@ -231,6 +231,7 @@ int (*volatile g_pad_weapon_fn)(void) = 0;
 int (*volatile g_pad_drawn_fn)(void) = 0;
 volatile unsigned long long g_pad_fa_cam_ms = 0;   /* v1049A gf_footcam.c: last tick of the game's free-aim camera update (0x60AE0) */   /* v1049H gf_combat.c: 1 = a weapon (gun or melee) is out, 0 = holstered / fists */
 volatile int   g_gf_ffwd = 0;              /* cutscene skip drain active; read by title, video, and audio */
+volatile int gf_action_hold=0, gf_xbox_armed=0;
 volatile int   g_gf_combat_btn = 0;        /* v1087C: port 0 combat buttons held (DIGITAL2 & 0x8F) */
 volatile int   g_gf_cross_held = 0;        /* v1085W: port 0 Cross held this poll (sprint) */
 volatile int   g_gf_classic_aim = 0;       /* v1119L gf_coop_mission.c: 1 = Monk's shooting lesson (s1) -> classic PS3 aiming: RMB = L1 lock-on, mouse = right stick, MMB / Z = R3 */
@@ -2757,62 +2758,92 @@ static void pad_shutdown_backend(void)
     /* XInput needs no explicit shutdown */
 }
 
-/* v1042G controller gestures (matches the rewritten prompts, gf_prompts.c). Gesture mode = L1 held, i.e. while
- * grabbing (L1+R1) or locked on (L1):
- *   flick the right stick up = forward, down = towards you, left / right; rotate it clockwise = twist (neck snap)
- *   click R3 = up (lift while grabbing, rotate up while only locked on); click L3 = down and in; hold L3 + flick
- *   left / right = down-left / down-right.
- * While grabbing the right stick never turns the camera. While only locked on, slow stick movement still reaches
- * the game (fine aim) and only fast flicks (centre -> edge within PAD_MOTION_FLICK_MS, default 150) are gestures.
- * L3 / R3 are hidden from the game while L1 is held. PAD_MOTION_PAD=NONE disables, L1 (default) or R3 / SELECT
- * picks another hold button. */
-static void pad_motion_controller(void)
-{
-    PadHostState* hs = &s_host_state[0];
-    static int mod = -1, flick_ms = 150;
-    if (mod < 0) { const char* e = getenv("PAD_MOTION_PAD"); u16 b = CELL_PAD_CTRL_L1;
-                   if (e && *e && _stricmp(e, "R3") && !kbm_btn(e, &b)) b = CELL_PAD_CTRL_L1;   /* old R3 default -> L1 */
-                   mod = b; flick_ms = pad_envi("PAD_MOTION_FLICK_MS", 150); }
-    static int armed = 1, l3_used = 0, rot_on = 0; static float rot_last = 0.0f, rot_acc = 0.0f;
-    static unsigned long long t_center = 0, hide_until = 0; static u16 prevb = 0;
-    if (!mod || !hs->connected) { prevb = 0; return; }
-    const unsigned long long now = pad_now_ms();
-    const u16 b = hs->buttons;
-    const int dx = (int)hs->analog_rx - 128, dy = (int)hs->analog_ry - 128;
-    const int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, m = ax > ay ? ax : ay;
-    if (m < 40) { t_center = now; armed = 1; }
-    if (!(b & (u16)mod)) { prevb = b; rot_on = 0; l3_used = 0; return; }
-    const int grab = (b & CELL_PAD_CTRL_R1) != 0;
-    const int l3 = (b & CELL_PAD_CTRL_L3) != 0;
-    int hide = grab;
-    if (m > 96 && armed) {
-        const int fast = now - t_center <= (unsigned long long)flick_ms;
-        if (grab || fast) {
-            armed = 0; hide_until = now + 250;
-            int g = ay >= ax ? (dy < 0 ? MOT_FORWARD : MOT_BACK) : (dx < 0 ? MOT_LEFT : MOT_RIGHT);
-            if (l3 && (g == MOT_LEFT || g == MOT_RIGHT)) { g = g == MOT_LEFT ? MOT_KNEE_L : MOT_KNEE_R; l3_used = 1; }
-            pad_motion_trigger(g);
+/* Local controller layout. D-pad events, never analog movement, initiate
+ * motion. A direction held through LB release must not leak to weapon selection.
+ * A single queued press allows a fast up/down combination without retriggering
+ * on each 4ms host poll. */
+typedef struct { u16 prev, consumed; int tap,pending,knee,chord; unsigned long long until; } XboxMotion;
+static u16 xbox_motion(XboxMotion* x,u16 b,int playing) {
+    const u16 dirs=CELL_PAD_CTRL_UP|CELL_PAD_CTRL_DOWN|CELL_PAD_CTRL_LEFT|CELL_PAD_CTRL_RIGHT;
+    const u16 rs=CELL_PAD_CTRL_R3, ls=CELL_PAD_CTRL_L3;
+    const u16 edge=b & ~x->prev;
+    const unsigned long long now=pad_now_ms();
+    x->consumed &= b;
+    x->prev=b;
+    /* Native two-stick strangle wins over both release gestures. Send the
+     * pair every poll. Swallow the trailing click when one thumb lifts. */
+    const u16 both=ls|rs;
+    if(x->chord && !(b&both)) x->chord=0;
+    if((b&both)==both && (playing || x->chord)) {
+        x->chord=1;
+        x->tap=x->knee=x->pending=0;
+        x->consumed|=both;
+        if(playing) {
+            x->consumed|=b&dirs;
+            if(edge&CELL_PAD_CTRL_UP) pad_motion_trigger(MOT_TWIST);
         }
+        return (b & ~x->consumed) | both;
     }
-    /* clockwise rotation (PS3 stick bytes: y grows downward, so clockwise = increasing atan2) */
-    if (m > 80) {
-        const float ang = atan2f((float)dy, (float)dx);
-        if (rot_on) {
-            float d = ang - rot_last;
-            if (d > 3.14159265f) d -= 6.2831853f; else if (d < -3.14159265f) d += 6.2831853f;
-            rot_acc += d;
-            if (rot_acc > 4.4f) { pad_motion_trigger(MOT_TWIST); rot_acc = 0.0f; hide_until = now + 250; }
-            if (rot_acc < -1.0f) rot_acc = -1.0f;
-        } else { rot_on = 1; rot_acc = 0.0f; }
-        rot_last = ang;
-    } else rot_on = 0;
-    if ((b & CELL_PAD_CTRL_R3) && !(prevb & CELL_PAD_CTRL_R3)) pad_motion_trigger(grab ? MOT_LIFT : MOT_TILT);
-    if (l3 && !(prevb & CELL_PAD_CTRL_L3)) l3_used = 0;
-    if (!l3 && (prevb & CELL_PAD_CTRL_L3) && !l3_used) pad_motion_trigger(MOT_DOWN);   /* plain L3 click */
-    prevb = b;
-    if (now < hide_until) hide = 1;
-    hs->buttons &= (u16)~(CELL_PAD_CTRL_L3 | CELL_PAD_CTRL_R3);
-    if (hide) hs->analog_rx = hs->analog_ry = 128;
+    if (!playing || !(b&CELL_PAD_CTRL_L1) || (b&CELL_PAD_CTRL_L2) || x->chord) {
+        x->tap=x->knee=x->pending=0;
+        return b & ~x->consumed;
+    }
+    x->consumed |= b & (dirs|rs|ls);
+    if(edge&ls) x->knee=1;
+    if(edge&rs) x->tap=(b&CELL_PAD_CTRL_R1)?MOT_LIFT:MOT_TILT;
+    int k=0;
+    const u16 d=edge&dirs;
+    if (d) {
+        x->tap=x->knee=0;
+        if(d&CELL_PAD_CTRL_UP) k=(b&rs)?MOT_TWIST:MOT_FORWARD;
+        else if(d&CELL_PAD_CTRL_DOWN) k=(b&rs)?MOT_DOWN:MOT_BACK;
+        else if(d&CELL_PAD_CTRL_LEFT) k=(b&rs)?MOT_KNEE_L:MOT_LEFT;
+        else k=(b&rs)?MOT_KNEE_R:MOT_RIGHT;
+    } else if(!(b&ls) && x->knee) { x->knee=0; k=MOT_DOWN; }
+    else if(!(b&rs) && x->tap) { k=x->tap; x->tap=0; }
+    if(k) { x->pending=k; x->until=now+310; }
+    if(x->pending && now>x->until) x->pending=0;
+    const int cur=s_mot_kind;
+    if(x->pending && (!cur || now-s_mot_t0 >= (unsigned long long)pad_motion_duration(cur)+80)) {
+        pad_motion_trigger(x->pending); x->pending=0;
+    }
+    return b & ~x->consumed;
+}
+static int xbox_playing(u16 b) {
+    extern volatile int g_uiov_menu_open;
+    return (b&CELL_PAD_CTRL_L1) && !g_uiov_menu_open &&
+       !(g_pad_menu_fn && g_pad_menu_fn()) && !(g_pad_cutscene_fn && g_pad_cutscene_fn()) &&
+       !(g_pad_incar_fn && g_pad_incar_fn()) && (!g_pad_weapon_fn || g_pad_weapon_fn()>=0);
+}
+// Each physical shoulder keeps its initial binding until released. Drawing a gun
+// with the wheel held cannot turn that same held trigger into an aim / shot.
+typedef struct {u16 prev,swap;} Shoulders;
+static u16 xbox_shoulders(Shoulders* state,u16 b) {
+    extern volatile int g_uiov_menu_open;
+    const int gun=g_pad_weapon_fn && g_pad_weapon_fn()==1 &&
+        !g_uiov_menu_open && !(g_pad_menu_fn && g_pad_menu_fn()) &&
+        !(g_pad_cutscene_fn && g_pad_cutscene_fn()) && !(g_pad_incar_fn && g_pad_incar_fn());
+    gf_xbox_armed=gun;
+    const u16 mask=CELL_PAD_CTRL_L1|CELL_PAD_CTRL_R1|CELL_PAD_CTRL_L2|CELL_PAD_CTRL_R2;
+    state->swap=(state->swap & b) | (gun ? (b & mask & ~state->prev) : 0);
+    state->prev=b;
+    u16 v=state->swap;
+    return (b & ~v) | ((v & (CELL_PAD_CTRL_L1|CELL_PAD_CTRL_R1)) >> 2) |
+                      ((v & (CELL_PAD_CTRL_L2|CELL_PAD_CTRL_R2)) << 2);
+}
+static void pad_motion_controller(void) {
+    static XboxMotion x;
+    PadHostState* hs=&s_host_state[0];
+    static Shoulders shoulders;
+    if(!hs->connected) { memset(&x,0,sizeof x); memset(&shoulders,0,sizeof shoulders);
+        gf_xbox_armed=0; return; }
+    hs->buttons=xbox_shoulders(&shoulders,hs->buttons);
+    if (gf_xbox_armed || shoulders.swap) {
+        hs->trigger_l2=(hs->buttons & CELL_PAD_CTRL_L2) ? 255 : 0;
+        hs->trigger_r2=(hs->buttons & CELL_PAD_CTRL_R2) ? 255 : 0;
+    }
+    pad_motion_init();
+    if(s_mot_on) hs->buttons=xbox_motion(&x,hs->buttons,xbox_playing(hs->buttons));
 }
 #endif /* PAD_BACKEND_XINPUT */
 
@@ -3965,6 +3996,11 @@ skip_inject: ;
               data->button[CELL_PAD_BTN_OFFSET_DIGITAL2] |= (u16)((held_mask >> 8) & 0xFF); }
       } }
 
+#if PAD_BACKEND_XINPUT
+    if(port_no==0) {
+        gf_action_hold=(data->button[CELL_PAD_BTN_OFFSET_DIGITAL2]&0x10)!=0;
+    }
+#endif
     /* Analog sticks */
     /* PAD_STICK="lx,ly,rx,ry" (0-255, 128 = centred): hold the analog sticks at
      * fixed positions. Rubber Ducky drives its camera from the sticks and never

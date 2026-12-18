@@ -33,6 +33,26 @@ SEEDS_REL_1129U = {bytes.fromhex('9b33436e59672e89'): [0x58], bytes.fromhex('3a7
                    bytes.fromhex('c72945674949bcbf'): [0x58], bytes.fromhex('b22533988a50772d'): [0x58],
                    bytes.fromhex('9b8f934962a5de1d'): [0x58]}
 
+# Dynamic RWAC modules from the in-game city and police fight. These entry points
+# are indirect dispatches. Identify by 64-bit ID and offset since order changes.
+COMBAT = {
+    'ec58c1eba8aa5241':[0x220],
+    '7f149f7e6cee8202':[0x218],
+    'd46b5e957bcdb072':[0x1220,0x1518,0x18ac,0x1938],
+    '998c748817a3ff17':[0x58],
+    '439aedd5d215416c':[0x58,0x498,0xa18],
+    '0b8a7ae176347e5d':[0x58,0x4dc,0x128,0x5b8,0x684,0x8f0,0x6d8,0x878,0x82c,0x3f0,0x150],
+    '5f5e9c84a7adf9af':[0x58,0x2438,0x2504,0x2770,0x1cf0,0x1dd4,0x26f8,0x2270,0x1fd0,0x1b20,0x1470,0x9f0,0xb18,0xad4,0x1138],
+    'e4d0951e1561432c':[0x58,0x174],
+}
+for key,offs in {
+    '9b33436e59672e89':[0x1e4,0x158,0x2ac],
+    '3a7e1eee34f4e011':[0x7a0,0x183c,0x15cc,0xabc,0xf3c],
+    'c72945674949bcbf':[0x1ce8,0x2e64,0xcd4,0x4a8,0x3b0,0x5b8,0x304,0x68c],
+    'b22533988a50772d':[0x23c],
+    '9b8f934962a5de1d':[0x53c],
+}.items(): SEEDS_REL_1129U[bytes.fromhex(key)].extend(offs)
+
 def find_modules(ls):
     """All a122e6a2 job-module headers above the low-LS program (0x80 = the static live_01ee0 program, skipped)."""
     hs = [a for a in range(0x100, 0x40000 - 0x20, 16) if ls[a:a+4] == MAGIC and ls[a+12:a+16] == MAGIC]
@@ -61,6 +81,24 @@ def main():
     *dumps, outdir = sys.argv[1:]
     mods = {}; rels = {}   # module id (8 bytes) -> (ls, header, next header, dump name); id -> set of entry offsets
     for dp in dumps:
+        # Pass the local EBOOT.elf after the two installer LS files. Extract
+        # the additional relocatable audio modules by their complete IDs.
+        if os.path.basename(dp).lower()=='eboot.elf':
+            data = open(dp,'rb').read()
+            for key,offsets in COMBAT.items():
+                mid = bytes.fromhex(key)
+                sig = MAGIC + mid + MAGIC
+                if data.count(sig)!=1: continue
+                start = data.index(sig)
+                if start % 16: continue
+                stop = next((j for j in range(start+32,min(len(data)-16,start+0x4000),16)
+                             if data[j:j+4]==MAGIC and data[j+12:j+16]==MAGIC),None)
+                if not stop or max(offsets)+32>=stop-start: continue
+                org=0x20000
+                ls = bytes(org)+data[start:stop]+bytes(32)
+                rels[mid]={0x20,*offsets}
+                mods[mid]=(ls,org,org+stop-start,'EBOOT.elf')
+            continue
         ls = open(dp, 'rb').read(); assert len(ls) >= 0x40000
         hs = find_modules(ls)
         for j, h in enumerate(hs):

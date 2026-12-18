@@ -2250,9 +2250,9 @@ static void build_shop_sheet(void)
     { extern volatile int g_input_kbm; const int pad = g_input_kbm == 0;
       const int store_here = pg == 2 || (t->prompt && s_sp_prompt[0]);
       float kx = lx;
-      kx += ss_key(kx, hy, pad ? "X" : "ENTER", pg == 2 ? "Buy" : "Use");
-      if (store_here && !(g_uiov_shop_solo && pg == 2)) kx += ss_key(kx, hy, pad ? "R1" : "TAB", pg == 2 ? "Pockets" : "Store");
-      ss_key(kx, hy, pad ? "O" : "ESC", "Leave"); }
+      kx += ss_key(kx, hy, pad ? "A" : "ENTER", pg == 2 ? "Buy" : "Use");
+      if (store_here && !(g_uiov_shop_solo && pg == 2)) kx += ss_key(kx, hy, pad ? "RB" : "TAB", pg == 2 ? "Pockets" : "Store");
+      ss_key(kx, hy, pad ? "B" : "ESC", "Leave"); }
     rgba(c0, 0.937f, 0.902f, 0.824f, 0.12f); rect(lx, sep, rx, sep + 1.0f, c0, c0, 0);
     gf_sp(pg == 2 ? "YOUR CASH" : "CASH", lx, cy + 14.0f, 13.0f, 3.0f, MUT);
     { char st[64]; if (t->status && t->status(pg, st, sizeof st)) { const char* d = strchr(st, '$'); const char* v = d ? d : st;
@@ -2375,9 +2375,9 @@ static void build_shop(void)
     /* prompts under the box */
     { const int store_here = t->prompt && s_sp_prompt[0] && pg == 1 ? 1 : (pg == 2);
       const char* pr[4]; int np = 0; extern volatile int g_input_kbm; const int pad = g_input_kbm == 0;   /* v1093M */
-      pr[np++] = pad ? "D-Pad  Select" : "Up/Down  Select"; pr[np++] = pg == 2 ? (pad ? "Cross  Buy" : "Enter  Buy") : (pad ? "Cross  Use" : "Enter  Use");
-      if (store_here) pr[np++] = pg == 2 ? (pad ? "R1  Inventory" : "Tab  Inventory") : (pad ? "R1  Store" : "Tab  Store");
-      pr[np++] = pad ? "Circle  Back" : "Esc  Back";
+      pr[np++] = pad ? "D-Pad  Select" : "Up/Down  Select"; pr[np++] = pg == 2 ? (pad ? "A  Buy" : "Enter  Buy") : (pad ? "A  Use" : "Enter  Use");
+      if (store_here) pr[np++] = pg == 2 ? (pad ? "RB  Inventory" : "Tab  Inventory") : (pad ? "RB  Store" : "Tab  Store");
+      pr[np++] = pad ? "B  Back" : "Esc  Back";
       for (int i = 0; i < np; i++) gf_sp_c(pr[i], cx + 190.0f * ((float)i - (np - 1) * 0.5f), y1 + 22.0f, 19.0f, 0.5f, GF_PROMPT); }
 }
 /* v1103A free-aim target HUD: name + health bar of the NPC under the crosshair (gf_ragdoll.c aimhud_tick publishes it), top right
@@ -2779,8 +2779,9 @@ static void gfw_build(void)
         rect(gx - 8.0f, gy - 2.0f, gx + 8.0f, gy + 2.0f, mut, mut, 0); rect(gx - 2.0f, gy - 8.0f, gx + 2.0f, gy + 8.0f, mut, mut, 0);
     }
     const int kbm = g_input_kbm > 0;
-    const char* h1 = kbm ? "MOUSE  SELECT" : "R  SELECT";
-    const char* h2 = kbm ? "RELEASE Q  EQUIP" : "RELEASE L2  EQUIP";
+    const char* h1 = kbm ? "MOUSE  SELECT" : "RS  SELECT";
+    extern volatile int gf_xbox_armed;
+    const char* h2 = kbm ? "RELEASE Q  EQUIP" : (gf_xbox_armed ? "RELEASE LB  EQUIP" : "RELEASE LT  EQUIP");
     const float w1 = gf_sp_w(h1, 14.0f, 2.5f), w2 = gf_sp_w(h2, 14.0f, 2.5f), hy = UIOV_VW_H - 52.0f;
     gf_sp(h1, cx - (w1 + 40.0f + w2) * 0.5f, hy, 14.0f, 2.5f, mut);
     gf_sp(h2, cx - (w1 + 40.0f + w2) * 0.5f + w1 + 40.0f, hy, 14.0f, 2.5f, mut);

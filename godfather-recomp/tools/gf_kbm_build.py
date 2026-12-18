@@ -45,6 +45,8 @@ def main(usr, out):
         os.makedirs(os.path.dirname(out), exist_ok=True)
         G.main('buttons.tex', out)
         M.main(out, out, font)
+        from gf_xbox import build_xbox
+        build_xbox(out, font)
     finally:
         os.chdir(cwd)
     print(f"button prompts ({os.path.basename(font)}) -> {out}")

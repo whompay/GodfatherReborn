@@ -166,6 +166,9 @@ static int build_groups(void)
         if (S.slot[leg ? TOR : TOL] >= 0 && !arm_slot(slot_pos(S.pal, S.slot[leg ? TOR : TOL]), P)) S.grp[S.slot[leg ? TOR : TOL]] = (uint8_t)(leg * 3 + G_FT);
     }
     S.grp[S.slot[PEL]] = G_BODY;
+    // Root / motion channels cannot be classified as feet by the variance learner.
+    for (int i=0; i<S.nslot; ++i)
+        if (len(slot_pos(S.pal,i)) < .05f || (S.nslot==74 && i<4)) S.grp[i]=G_BODY;
     for (int s = 0; s < S.nslot; s++) { const int gg = S.grp[s]; cnt[gg]++;
         if (gg) { char b[12]; snprintf(b, sizeof b, " %d", s); if (strlen(lst[gg]) + strlen(b) < sizeof lst[gg]) strcat(lst[gg], b); } }
     FLOG("[footik] v1078F-3 player rig (learned, %d samples): %d slots -> body %d | L thigh %d shin %d foot %d | R thigh %d shin %d foot %d (kept on the body: %d above the hips, %d arm, %d not rigid)\n",
@@ -240,6 +243,30 @@ static void footik_apply(uint32_t pl, uint32_t anim)
     if (!(fok(hp) && hp > 0.0f)) { wt = 0.0f; S.g_dead++; }
     if (S.spd_s > s_vmax) S.g_fast++;
     wt *= 1.0f - clampf((S.spd_s - s_vmax) / 1.5f, 0, 1);   /* v1108S: was 5..7 m/s; v1112K: 3.2..4.7 m/s -- off while running */
+    // No delayed depth or contact state may follow a car animation, an attack or a teleport.
+    extern volatile int g_gf_combat_btn;
+    extern volatile int gf_action_hold;
+    static double resume_at,last_rise;
+    static float floor_y;
+    if (S.nslot==74 && fabsf(T.y-floor_y)>.035f) {
+        if (fabsf(T.y-floor_y)<.36f && spd<10.f) last_rise=now;
+        floor_y=T.y;
+    }
+    // Near a door or car a depth sample may hit the panel, not a tread.
+    // Only allow the learned rig to adjust when the root is climbing or descending.
+    if(S.nslot==74) wt*=clampf((float)(.60-(now-last_rise))/.20f,0,1);
+    if (player_in_car(pl) || gf_cutscene_active() || g_gf_combat_btn || gf_action_hold || spd>30.0f)
+        resume_at=now+(player_in_car(pl) || gf_action_hold ? .8 : .42);
+    if (now < resume_at || wt==0.0f) {
+        if(now<resume_at) last_rise=0;
+        S.w=S.off_s[0]=S.off_s[1]=S.pel_s=0; S.sig_ea=0; S.feet_ok_prev=0;
+        for (int i=0;i<2;i++) {
+            S.lk_on[i]=S.raw_have[i]=S.raw_drawn[i]=0;
+            S.mem_t[i]=S.lk_dis_t[i]=0;
+        }
+        S.n_call++;
+        return;
+    }
     float groot = T.y; v3 nroot;
     v3 vel = vel0; if (len(vel) > 8.0f) vel = V(0, 0, 0);
     /* v1108U: lead = the MEASURED probe latency (frames late x frame time), not a fixed 50 ms -- jogging at 5.5 m/s at 170 FPS
@@ -356,7 +383,7 @@ static void footik_apply(uint32_t pl, uint32_t anim)
             if (probe_get(5, &ga) && ga - T.y > base && ga - T.y - base <= 0.25f && ga - T.y <= s_max && ga - T.y > -s_down) {   /* <= one stair step up (m21: furniture) */
                 const float k5 = 1.0f - plant[leg] / 0.6f; const float o5 = ga - T.y;
                 off[leg] = have[leg] ? off[leg] + (o5 - off[leg]) * k5 : o5 * k5; have[leg] = 1; S.n_ahead++; } }
-        if (S.n_act == 0 && leg == 1) FLOG("[footik] first frame: ankle heights above the root L %.3f R %.3f, pelvis %.3f | ground under the root %+.3f, under the feet %+.3f %+.3f (hit %d %d)\n",
+        if (S.n_call == 1 && leg == 1) FLOG("[footik] first frame: ankle heights above the root L %.3f R %.3f, pelvis %.3f | ground under the root %+.3f, under the feet %+.3f %+.3f (hit %d %d)\n",
                                            dot(SP(ANL), upm), ah, dot(SP(PEL), upm), groot - T.y, off[0], off[1], have[0], have[1]);
     }
     S.feet_ok_prev = have[0] || have[1];   /* v1108T airborne gate */
@@ -365,7 +392,10 @@ static void footik_apply(uint32_t pl, uint32_t anim)
     for (int leg = 0; leg < 2; leg++) S.off_s[leg] += (off[leg] - S.off_s[leg]) * k;
     float pel = fminf(S.off_s[0], S.off_s[1]); pel = clampf(pel, -s_down, 0.10f);   /* v1094F: the hips drop at most one step */
     S.pel_s += (pel - S.pel_s) * clampf(dt / 0.10f, 0, 1);
-    const float w = S.w; const v3 dP = mul(upm, S.pel_s * w);
+    // Preserve the authored flat-floor pose. Depth quantization and shadow edges
+    // can produce small alternating offsets even when both shoes are planted.
+    if (fabsf(S.off_s[0])<.035f && fabsf(S.off_s[1])<.035f && fabsf(S.pel_s)<.035f) return;
+    const float w = fminf(wt,S.w); const v3 dP = mul(upm, S.pel_s * w);
     /* legs */
     m3 Rth[2], Rsh[2], Rft[2]; v3 hipN[2], kneN[2], ankN[2], hipO[2], kneO[2], ankO[2];
     for (int leg = 0; leg < 2; leg++) {
@@ -393,6 +423,7 @@ static void footik_apply(uint32_t pl, uint32_t anim)
     }
     /* write every slot */
     for (int s = 0; s < S.nslot; s++) {
+        if (s==0 || (S.nslot==74 && s<4)) continue;
         const int g = S.grp[s]; v3 p = V(R[s][9], R[s][10], R[s][11]); const m3* Q = NULL;
         if (g == G_BODY) p = add(p, dP);
         else { const int leg = (g - 1) / 3, part = (g - 1) % 3 + 1;

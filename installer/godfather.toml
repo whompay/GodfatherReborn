@@ -149,7 +149,7 @@ run = ["{python}", "{toolkit}/tools/spu_lifter.py", "{work}/ls/live_01ee0_ls.bin
 id = "spu-gfmix"
 title = "Lift the audio mixer modules"
 run = ["{python}", "{port}/spu/gf_mix_plug_lift.py",
-       "{work}/ls/ls_0D1C0.bin", "{work}/ls/ls_0F9D4.bin", "{port}/spu/gfmix"]
+       "{work}/ls/ls_0D1C0.bin", "{work}/ls/ls_0F9D4.bin", "{elf}", "{port}/spu/gfmix"]
 
 # ---- assets from the game data (the port runs without them; each feature falls back) ----
 

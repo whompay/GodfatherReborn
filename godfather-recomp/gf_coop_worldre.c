@@ -420,6 +420,35 @@ static int read_world(uint32_t ent, float m[12])
     if (fabsf(m[9]) + fabsf(m[10]) + fabsf(m[11]) < 0.01f) return 0;   /* not placed yet */
     return 1;
 }
+
+/* A patrolman needs clearance for a walking bystander plus weapon spread.
+ * Coordinates here are world metres, y up. Check a short distance beyond
+ * the target as well. No calls into guest code or changes to NPC state. */
+static int patrol_intersects(const float* a,const float* b,const float* p) {
+    float x=b[0]-a[0],z=b[2]-a[2],len2=x*x+z*z;
+    if(!(len2>.09f && len2<10000.f)) return 0;
+    float px=p[0]-a[0],pz=p[2]-a[2],t=(px*x+pz*z)/len2;
+    if(t<=0.f || (t>1.f && (t-1.f)*(t-1.f)*len2>6.25f)) return 0;
+    float height=a[1]+1.42f+t*(b[1]-a[1]-.21f)-p[1];
+    if(height<-.08f || height>2.05f) return 0;
+    px-=x*t;pz-=z*t;
+    return px*px+pz*pz<.81f;
+}
+int gf_patrol_crossing(uint32_t shooter,uint32_t target) {
+    float a[12],b[12],p[12];
+    if(!read_world(shooter,a)||!read_world(target,b)) return 0;
+    for(int i=0;i<NR_MAX;++i) {
+        uint32_t e=s_nr[i].ent,h=s_nr[i].hash,v=0,u=0;
+        if(!e || e==target || e==shooter || s_nr[i].req_vt!=0x1004B5E8u) continue;
+        if(h!=0xBA1F9E7Bu && h!=0x3E8BF7B3u && h!=0x5DA5581Eu) continue;
+        if(!safe32(e,&v)||v!=s_nr[i].vt || !safe32(e+0x5c4,&u) || (u&512))continue;
+        if(!safe32(e+0x14c8,&u) || !u || u>=0x7f800000u)continue;
+        if(read_world(e,p) && patrol_intersects(a+9,b+9,p+9))return 1;
+    }
+    return 0;
+}
+
+
 static void resolve_guids(void)   /* func_004530A8(attrib) -> GUID pointer (as gf_coop_puppet.c). NO lock held: guest code
                                   * may delete / spawn entities, and those hooks take s_lock. */
 {
