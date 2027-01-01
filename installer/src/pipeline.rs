@@ -377,8 +377,9 @@ pub fn apply_lock(
         let shown: Vec<String> = problems.iter().take(25).cloned().collect();
         bail!(
             "{} generated file(s) do not match what the port's patches were made from:\n      {}{}\n\n    \
-             This usually means a different game version/region, or different Python package versions\n    \
-             (delete the .installer folder and run again to start clean).",
+             This usually means a different game version/region, different Python package versions, or a problem in\n    \
+             this version of the port. Update to the latest version and try again; if it still fails, report it at\n    \
+             https://github.com/whompay/GodfatherReborn/issues (keep the .installer folder: updates need it).",
             problems.len(),
             shown.join("\n      "),
             if problems.len() > 25 { "\n      ..." } else { "" }

@@ -385,7 +385,8 @@ fn cmd_install(s: &Session) -> Result<()> {
 
     // Refuse to overwrite a development tree's hand-maintained generated files.
     let state = lock::State::load(&s.root.join(".installer").join("state"));
-    if !ready && state.eboot.is_none() && !s.o.force {
+    let player = update::is_player_install(&s.root, &s.m.game_title);
+    if !ready && state.eboot.is_none() && !player && !s.o.force {
         let existing = util::select_files(
             &s.root,
             &s.m.gen_include,
@@ -561,7 +562,8 @@ fn cmd_update(s: &Session) -> Result<()> {
     println!("Folder: {}", s.root.display());
     let remote = update::Remote::new(&s.m, s.o.repo.as_deref(), s.o.branch.as_deref())?;
     let st = lock::State::load(&s.root.join(".installer").join("state"));
-    if st.eboot.is_none() && !s.o.check && !s.o.force {
+    let player = update::is_player_install(&s.root, &s.m.game_title);
+    if st.eboot.is_none() && !player && !s.o.check && !s.o.force {
         bail!(
             "this folder has not been installed yet (no .installer/state), so it may be a development tree whose\n    \
              edits an update would overwrite. Run the installer first, or pass --force to update anyway."

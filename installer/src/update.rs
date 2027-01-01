@@ -482,6 +482,14 @@ pub fn record_installed(root: &Path, files: &[String]) -> Result<()> {
     save_state(root, &commit, &all)
 }
 
+/// A player's installation, even when `.installer/state` is gone (an older error message told people to delete
+/// `.installer`): the setup program's file list, or the update script an installation writes next to the game.
+/// A git checkout is a development tree, whose edits must not be overwritten.
+pub fn is_player_install(root: &Path, game_title: &str) -> bool {
+    !root.join(".git").exists()
+        && (state_path(root).is_file() || root.join(format!("Update {game_title}.cmd")).is_file())
+}
+
 fn save_state(root: &Path, commit: &str, files: &[String]) -> Result<()> {
     let mut s = format!("# Written by `godfather-installer update`.\ncommit {commit}\n");
     for f in files {
@@ -954,6 +962,23 @@ mod manifest_tests {
 #[cfg(test)]
 mod v246_tests {
     use super::*;
+
+    #[test]
+    fn player_install_is_recognised_without_its_state() {
+        let d = std::env::temp_dir().join(format!("gf-player-install-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        assert!(!is_player_install(&d, "The Godfather"));
+        fs::write(d.join("Update The Godfather.cmd"), "x").unwrap();
+        assert!(is_player_install(&d, "The Godfather"));
+        fs::create_dir_all(d.join(".git")).unwrap();
+        assert!(!is_player_install(&d, "The Godfather"));
+        fs::remove_dir_all(d.join(".git")).unwrap();
+        fs::remove_file(d.join("Update The Godfather.cmd")).unwrap();
+        record_installed(&d, &["README.md".to_string()]).unwrap();
+        assert!(is_player_install(&d, "The Godfather"));
+        fs::remove_dir_all(&d).unwrap();
+    }
 
     #[test]
     fn setup_file_list_is_merged_into_the_update_state() {
