@@ -2763,7 +2763,8 @@ static void pad_shutdown_backend(void)
  *   click R3 = up (lift while grabbing, rotate up while only locked on); click L3 = down and in; hold L3 + flick
  *   left / right = down-left / down-right.
  * While grabbing the right stick never turns the camera. While only locked on, slow stick movement still reaches
- * the game (fine aim) and only fast flicks (centre -> edge within PAD_MOTION_FLICK_MS, default 150) are gestures.
+ * the game (fine aim, punches) and only fast sideways flicks (centre -> edge within PAD_MOTION_FLICK_MS, default 150)
+ * are gestures.
  * L3 / R3 are hidden from the game while L1 is held. PAD_MOTION_PAD=NONE disables, L1 (default) or R3 / SELECT
  * picks another hold button. */
 static void pad_motion_controller(void)
@@ -2787,7 +2788,11 @@ static void pad_motion_controller(void)
     int hide = grab;
     if (m > 96 && armed) {
         const int fast = now - t_center <= (unsigned long long)flick_ms;
-        if (grab || fast) {
+        /* Only locked on (no grab), up / down / diagonal flicks are the game's own punches, hooks and charge: taking them
+         * as gestures hid the stick for 250 ms, so a punch only came out when the stick was held. The locked-on stick
+         * gestures are left / right, so only a mostly sideways flick is one. */
+        const int melee_flick = !grab && ay * 2 > ax;
+        if ((grab || fast) && !melee_flick) {
             armed = 0; hide_until = now + 250;
             int g = ay >= ax ? (dy < 0 ? MOT_FORWARD : MOT_BACK) : (dx < 0 ? MOT_LEFT : MOT_RIGHT);
             if (l3 && (g == MOT_LEFT || g == MOT_RIGHT)) { g = g == MOT_LEFT ? MOT_KNEE_L : MOT_KNEE_R; l3_used = 1; }
