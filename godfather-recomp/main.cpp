@@ -750,6 +750,25 @@ static void gf_pacer_stats_note(double work, double waited, double per)
             wshare > 0.15 ? "PACER-BOUND (the cap holds the rate)" : "pacer not limiting", 10);
     t0 = t; n = nk = nw = 0; wsum = ksum = psum = 0.0;
 }
+/* UI_FPS_CAP (launcher / PC Settings "Frame Rate Limit"): the shortest frame period it allows, 0 = no limit. g_ui_fps_cap
+ * changes live with the menu; until the menu code has run (-2) the value settings.ini put in the environment counts.
+ * Nothing read the setting before, so the game always ran towards GODFATHER_TARGET_FPS. */
+#ifdef _WIN32
+extern "C" volatile int g_ui_fps_cap;   /* rsx_ui_overlay.c */
+#endif
+static double gf_fps_cap_period(void)
+{
+    static int env = -1;
+    if (env < 0) { const char* e = getenv("UI_FPS_CAP"); env = e ? atoi(e) : 0; if (env < 0) env = 0; }
+    int cap = env;
+#ifdef _WIN32
+    if (g_ui_fps_cap >= 0) cap = g_ui_fps_cap;
+#endif
+    if (cap < 20) cap = 0;   /* 0 = off (1 was "auto", removed from the menu) */
+    static int logged = -1;
+    if (cap != logged) { logged = cap; fprintf(stderr, "[pacer] frame rate limit (UI_FPS_CAP): %d FPS (0 = off)%c", cap, 10); }
+    return cap ? 1.0 / (double)cap : 0.0;
+}
 extern "C" int gf_pace_frame(void)
 {
     static int on = -1;
@@ -793,6 +812,7 @@ extern "C" int gf_pace_frame(void)
 #endif
     if (!on) return 0;
     double now = gf_now_sec();
+    const double cap_per = gf_fps_cap_period();
     const double ps_t_in = now, ps_work = ret_t > 0.0 ? now - ret_t : -1.0;   /* v1129P GF_PACER_STATS */
     /* v1051P PRESENT_SCHED: frame starts mapped onto the display's vblank grid (see rsx_d3d12_backend.c). The frame
      * starts as soon as the previous one is done (no fixed cap), except that two frames never share a vblank: the
@@ -802,6 +822,7 @@ extern "C" int gf_pace_frame(void)
       const double R = g_ps_vbl_period, A = g_ps_vbl_anchor;
       if (g_ps_on == 1 && R > 0.0025 && R < 0.034 && now - g_ps_vbl_stamp < 0.5) {
           int nmin = (int)(period / R + 0.5); if (nmin < 1) nmin = 1;
+          if (cap_per > 0.0) { const int nc = (int)ceil(cap_per / R - 0.05); if (nmin < nc) nmin = nc; }   /* a limit: round to the slower rate */
           double D = g_ps_D; if (D < 0.5 * R) D = 0.5 * R;
           if (Vprev > 0.0 && now - Vprev > 1.0) Vprev = 0.0;          /* long pause (load): start over */
           if (Vprev > 0.0) {
@@ -942,7 +963,8 @@ extern "C" int gf_pace_frame(void)
             }
         }
     }
-    const double per = (adapt == 3 && dynper > 0.0) ? dynper : period * div;
+    double per = (adapt == 3 && dynper > 0.0) ? dynper : period * div;
+    if (per < cap_per) per = cap_per;
     g_gf_pace_per = per;
     if (next == 0.0 || now - next > per) {           /* first frame, or more than a frame late: resync */
         if (next != 0.0) n_resync++;
