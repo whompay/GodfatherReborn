@@ -19,9 +19,14 @@
 
 [game]
 title = "The Godfather"
-title_ids = ["BLES00043"]
-# sha256 of the decrypted PS3_GAME/USRDIR/EBOOT.elf the port was built from (European disc, v1.01).
-eboot_sha256 = ["0edb8c7b5742e111a4d73e854f53098f0e90426823f082a4cec230815418b1af"]
+# BLES00043 is the release the port was made from. Other releases are the same program compiled again: their
+# executable is accepted when installer/regions/<TITLE_ID>.map.json maps its addresses (tools/gf_region_map.py),
+# and the pipeline carries the port over to it (gf_region.py: lift settings, SPU names, the patch set, GA()).
+title_ids = ["BLES00043", "BLUS30023"]
+# sha256 of the decrypted PS3_GAME/USRDIR/EBOOT.elf: the European disc v1.01 the port was built from, then the
+# US disc (BLUS30023, installer/regions/BLUS30023.map.json).
+eboot_sha256 = ["0edb8c7b5742e111a4d73e854f53098f0e90426823f082a4cec230815418b1af",
+                "921b7e7bf1d23bc97416fa06dbb5f25d3e9fb844f2f37fb00e402d9ba1592589"]
 # The port's tools look for the game at ../<this name>. The installer links the player's dump
 # there (a directory junction on Windows), wherever it really is.
 link_name = "Godfather, The - The Don's Edition (Europe)"
@@ -97,7 +102,9 @@ run = ["{python}", "{port}/tools/gf_installer_prep.py", "functions",
 [[step]]
 id = "ppu-lift"
 title = "Lift the PPU code to C++ (the long one)"
-run = ["{python}", "{toolkit}/tools/ppu_lifter.py", "{elf}",
+# gf_region.py run: JT_EXTRA below is an EU address; other releases get theirs.
+run = ["{python}", "{port}/tools/gf_region.py", "run", "{elf}", "{root}/installer/regions", "--env", "JT_EXTRA", "--",
+       "{python}", "{toolkit}/tools/ppu_lifter.py", "{elf}",
        "--functions", "{work}/ppu/EBOOT.functions.fixed.json",
        "--hle-stubs", "{work}/ppu/EBOOT.imports.json",
        "--output", "{port}/recompiled",
@@ -110,6 +117,13 @@ outputs = ["godfather-recomp/recompiled/**"]
 id = "spu-images"
 title = "Extract the embedded SPU programs"
 run = ["{python}", "{toolkit}/tools/extract_spu_images.py", "{elf}", "--output", "{port}/spu-images"]
+
+# The SPU programs are the same in every release but sit elsewhere in EBOOT.elf; the files are named after their
+# offset, so give other releases' copies the EU names the port's SPU lifts and patches use.
+[[step]]
+id = "spu-names"
+title = "Name the SPU programs (other releases of the game)"
+run = ["{python}", "{port}/tools/gf_region.py", "spu-names", "{elf}", "{root}/installer/regions", "{port}/spu-images"]
 
 [[step]]
 id = "spu-lift"
@@ -150,6 +164,14 @@ id = "spu-gfmix"
 title = "Lift the audio mixer modules"
 run = ["{python}", "{port}/spu/gf_mix_plug_lift.py",
        "{work}/ls/ls_0D1C0.bin", "{work}/ls/ls_0F9D4.bin", "{port}/spu/gfmix"]
+
+# Other releases: carry installer/patches over to this release's lifted code. Writes .installer/region/<id>/
+# (generated.lock + patches/), which the installer applies instead of installer/; for the EU release it removes it.
+[[step]]
+id = "region-patches"
+title = "Carry the port's patches over to this release of the game"
+run = ["{python}", "{port}/tools/gf_region.py", "patches", "{elf}", "{root}/installer/regions", "{root}/installer",
+       "{root}", "{root}/.installer/region"]
 
 # ---- assets from the game data (the port runs without them; each feature falls back) ----
 
@@ -238,7 +260,8 @@ configure = ["{cmake}", "-S", "{port}", "-B", "{port}/build-install", "-G", "Nin
              "-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=",
              "-DCMAKE_STATIC_LINKER_FLAGS=/machine:x64",
              "-DPS3RECOMP_DIR={toolkit}",
-             "-DPython3_EXECUTABLE={python}"]
+             "-DPython3_EXECUTABLE={python}",
+             "-DGF_EBOOT={elf}"]
 compile = ["{cmake}", "--build", "{port}/build-install", "--parallel", "{build_jobs}"]
 exe = "{port}/build-install/GodfatherRecomp.exe"
 log = "{port}/build-install.log"
@@ -249,7 +272,8 @@ configure_unix = ["{cmake}", "-S", "{port}", "-B", "{port}/build-install", "-G",
                   "-DCMAKE_BUILD_TYPE=Release",
                   "-DPORT_PPU_MEMLEAN=ON",
                   "-DPS3RECOMP_DIR={toolkit}",
-                  "-DPython3_EXECUTABLE={python}"]
+                  "-DPython3_EXECUTABLE={python}",
+                  "-DGF_EBOOT={elf}"]
 compile_unix = ["{cmake}", "--build", "{port}/build-install", "--parallel", "{build_jobs}"]
 exe_unix = "{port}/build-install/GodfatherRecomp"
 
@@ -293,7 +317,9 @@ exclude = [
   "godfather-recomp/gcm2d-diag/", "godfather-recomp/tools/m72/", "godfather-recomp/tools/ragdoll_re/",
   "godfather-recomp/tools/*.png", "**/__pycache__/", "ps3recomp/scratch/",
   "godfather-recomp/*.cmd", "godfather-recomp/*.ps1", "godfather-recomp/*.flag",
-  "godfather-recomp/settings.ini", "godfather-recomp/*.hlsl", "godfather-recomp/*.bin",
+  "godfather-recomp/settings.ini", "godfather-recomp/*.hlsl",
+  # written at configure time for the player's release (gf_region.h)
+  "godfather-recomp/gf_region_addrs.h", "godfather-recomp/gf_region_runs.inc", "godfather-recomp/*.bin",
   "godfather-recomp/*.f32", "godfather-recomp/*.idx", "godfather-recomp/*.txt",
   "godfather-recomp/*_pending", "godfather-recomp/*_rejected", "godfather-recomp/*_sched",
   # build output and run artefacts

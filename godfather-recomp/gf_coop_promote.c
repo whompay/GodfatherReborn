@@ -9,6 +9,7 @@
  * GF_PROMOTE_CENSUS=1 (test on: once at the promote time): update-list membership + HSM state of our natives vs. ped proxies.
  * Log prefix "[promote] v1126P". */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -38,8 +39,8 @@ extern uint32_t gf_world_req_of(uint32_t ent);
 extern int gf_coop_world_host_peds(uint32_t* ents, uint16_t* ids, float (*pos)[3], int max);
 
 typedef void (*gfn)(ppu_context*);
-enum { GAME_TOC = 0x00B4BF60u };
-enum { UPD_MGR_PTR = 0x101D9884u, MSG_CREATED = 0x101DBFD8u };
+enum { GAME_TOC = GA(00B4BF60) };
+enum { UPD_MGR_PTR = GA(101D9884), MSG_CREATED = GA(101DBFD8) };
 
 /* ---------------------------------------------------------------- guest memory + calls (as gf_coop_proxy.c) */
 static int s_call_fail;
@@ -145,7 +146,7 @@ static int read_pos(uint32_t ent, float p[3])
 static uint32_t player(void)
 {
     uint32_t a;
-    if (!read_u32(0x10181290u, &a) || !ea_range(a, 8)) return 0;
+    if (!read_u32(GA(10181290), &a) || !ea_range(a, 8)) return 0;
     if (!read_u32(a + 4, &a) || !ea_range(a, 4)) return 0;
     if (!read_u32(a, &a) || a < 0x17FCu) return 0;
     a -= 0x17FCu;
@@ -183,9 +184,9 @@ static int brain_list_of(uint32_t ent, uint32_t* reg_fn)
     uint32_t fn = 0, toc = 0;
     if (!vfn_of(ent, 0x1Cu, &fn, &toc)) return 0;
     if (reg_fn) *reg_fn = fn;
-    if (fn == 0x001438B0u) return 6;   /* pedestrian 0x1CC0 (BA1F9E7B / 3E8BF7B3 / 5DA5581E) */
-    if (fn == 0x0012A84Cu) return 7;   /* combat NPC 0x1F80 (BDA2CAC1 / D1812E99 / F48F270E) */
-    if (fn == 0x0012AF68u) return 8;   /* A37F4AB4 0x1F90 */
+    if (fn == GA(001438B0)) return 6;   /* pedestrian 0x1CC0 (BA1F9E7B / 3E8BF7B3 / 5DA5581E) */
+    if (fn == GA(0012A84C)) return 7;   /* combat NPC 0x1F80 (BDA2CAC1 / D1812E99 / F48F270E) */
+    if (fn == GA(0012AF68)) return 8;   /* A37F4AB4 0x1F90 */
     return 0;
 }
 
@@ -253,13 +254,13 @@ static int link_requester(uint32_t ent)
     __try { n = gf_coop_world_host_peds(ents, ids, pos, 128); } __except (EXCEPTION_EXECUTE_HANDLER) { n = 0; }
     for (int i = 0; i < n; i++) {
         uint32_t r = gf_world_req_of(ents[i]), v = 0; float d;
-        if (!r || ents[i] == ent || !read_u32(r, &v) || v != 0x1004B5E8u || brain_list_of(ents[i], 0) != 6) continue;
+        if (!r || ents[i] == ent || !read_u32(r, &v) || v != GA(1004B5E8) || brain_list_of(ents[i], 0) != 6) continue;
         d = (pos[i][0] - me[0]) * (pos[i][0] - me[0]) + (pos[i][2] - me[2]) * (pos[i][2] - me[2]);
         if (d < bd) { bd = d; best = i; req = r; }
     }
     if (best < 0) { printf("[promote] v1126P link ent %08X: no own street ped with a requester (%d natives, gf_world_req_of %s)\n", ent, n, gf_world_req_of == gf_world_req_of_p0 ? "missing" : "ok"); fflush(stdout); return 0; }
     read_u32(req, &rvt); read_u32(req + 0xE4u, &c0);
-    { const int r = (int)gcall(0x00287414u, req, ent, 0, 0); read_u32(req + 0xE4u, &c1);
+    { const int r = (int)gcall(GA(00287414), req, ent, 0, 0); read_u32(req + 0xE4u, &c1);
       printf("[promote] v1126P link ent %08X -> street requester %08X (vt %08X): %s, slots %u -> %u\n", ent, req, rvt, r == 1 ? "LINKED" : "refused (full?)", c0, c1); fflush(stdout);
       return r == 1; }
 }
@@ -278,7 +279,7 @@ int gf_native_brain_off(uint32_t ent)
     uint32_t mgr = 0; int bl; const int before = s_call_fail;
     if (!g_active_ctx || !ent || !(bl = brain_list_of(ent, 0)) || !read_u32(UPD_MGR_PTR, &mgr) || !ea_range(mgr, 8)) return 0;
     if (!gf_native_has_brain(ent)) return 1;
-    gcall(0x0034B58Cu, mgr, (uint64_t)bl, ent, 0);
+    gcall(GA(0034B58C), mgr, (uint64_t)bl, ent, 0);
     { const int ok = s_call_fail == before && !gf_native_has_brain(ent);
       printf("[promote] v1126P brain OFF ent %08X (list %d): %s\n", ent, bl, ok ? "removed" : "FAILED"); fflush(stdout); return ok; }
 }
@@ -329,7 +330,7 @@ int gf_proxy_promote(uint32_t ent, const float* mat, float health)
         if (s_mode == 1) {   /* the game's full spawn-complete init (character handler func_00140FE4 loc_00141360) */
             uint32_t id = 0; read_u32(MSG_CREATED, &id);
             wr32(buf + 0x70, id); wr32(buf + 0x74, ent);
-            gcall(0x00455A2Cu, buf + 0x70, ent + 0x30u, 0, 0);
+            gcall(GA(00455A2C), buf + 0x70, ent + 0x30u, 0, 0);
         } else {
             call_virtual(ent, 0x1Cu, 0);   /* register: lists 2..5 + brain list */
         }

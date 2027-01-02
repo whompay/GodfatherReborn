@@ -4,6 +4,7 @@
  * all guest-memory reads are guarded, and the probes never call or write guest code.
  * Log tag: [coop-probe]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -48,7 +49,7 @@ static void probe_log(const char* fmt, ...)
 
 static uint32_t player_raw(void)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0;
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0;
     a = rd32(a + 4); if (!ok(a)) return 0;
     a = rd32(a); if (!ok(a) || a < 0x17FCu) return 0;
     a -= 0x17FCu; return ok(a) ? a : 0;
@@ -217,7 +218,7 @@ static int read_camera(uint32_t cam, cam_sample* c)
 #ifdef _WIN32
     __try {
 #endif
-        if (!ok(cam) || rd32(cam) != 0x100417A8u) return 0;
+        if (!ok(cam) || rd32(cam) != GA(100417A8)) return 0;
         c->cam = cam;
         for (int i = 0; i < 3; i++) { c->pos[i] = rdf(cam + 0xE0u + 4u*(uint32_t)i); c->pivot[i] = rdf(cam + 0xECu + 4u*(uint32_t)i); }
         c->pitch10c = rdf(cam + 0x10Cu); c->yaw110 = rdf(cam + 0x110u);
@@ -247,7 +248,7 @@ static void camera_scan_step(void)
         uint32_t end = ge; if ((uint64_t)end - ea > budget) end = ea + (uint32_t)budget;
         __try {
             uint32_t p = (ea + 3u) & ~3u;
-            for (; p + 4u <= end; p += 4u) if (rd32(p) == 0x100417A8u) camera_add(p);
+            for (; p + 4u <= end; p += 4u) if (rd32(p) == GA(100417A8)) camera_add(p);
         } __except (EXCEPTION_EXECUTE_HANDLER) { }
         budget -= end - ea; ea = end;
     }
@@ -311,7 +312,7 @@ static int guid_for_resource(uint32_t res, uint8_t out[16])
 #ifdef _WIN32
     __try {
 #endif
-        const uint32_t tab = rd32(0x101F3670u); if (!ok(tab) || !ok(res)) return 0;
+        const uint32_t tab = rd32(GA(101F3670)); if (!ok(tab) || !ok(res)) return 0;
         const uint32_t buckets = rd32(tab), n = rd32(tab + 4u); if (!ok(buckets) || !n || n > (1u << 20)) return 0;
         long budget = 400000;
         for (uint32_t b = 0; b < n && budget > 0; b++) {

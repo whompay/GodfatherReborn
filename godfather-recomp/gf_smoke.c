@@ -52,6 +52,7 @@
  *   -1 = the old main-controller mode); GF_SMOKE_BLEND (0.3 s); GF_SMOKE_SECS (60 s safety stop; the clip itself ends after ~19.8 s);
  *   GF_SMOKE_TEST=<s> auto start <s> s after the player first exists (soak tests). Log tag [smoke]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -71,7 +72,7 @@ extern volatile int g_gf_force_walk, g_gf_cross_held, g_gf_combat_btn;   /* cell
 extern int (*volatile g_pad_drawn_fn)(void);   /* cellPad.c / gf_combat.c: 1 = a weapon is out */
 extern int gf_rag_bone_index(uint32_t ent, uint32_t anim, int b);   /* gf_ragdoll.c: 1 = lumbar, 2 = thoracic */
 typedef void (*gfn)(ppu_context*);
-#define TOC 0x00B4BF60u
+#define TOC GA(00B4BF60)
 
 static float rdf_(uint32_t ea);
 static void wr32(uint32_t ea, uint32_t v);
@@ -130,7 +131,7 @@ static int bone_slot(uint32_t ent, uint32_t anim, const char* name, int* idx_out
 }
 static uint32_t player_ent(void)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
     return (ok(a) && a >= 0x17FCu) ? a - 0x17FCu : 0;
 }
 static int player_in_car(uint32_t pl)
@@ -458,7 +459,7 @@ static int heap_near(uint32_t npc, const char* tag)
     int found = 0, scanned = 0;
     __try {
         for (uint32_t ea = 0x40000000u; ea < 0x44000000u; ea += 4u) {
-            if (rd32(ea) != 0x10044CE8u) continue;
+            if (rd32(ea) != GA(10044CE8)) continue;
             scanned++;
             const uint32_t f = rd32(ea + 0x68u); if (!ok(f)) continue;
             const float x = rdf_(f + 0x40), y = rdf_(f + 0x44), z = rdf_(f + 0x48);
@@ -536,7 +537,7 @@ void gf_smoke_post_skel(uint32_t anim, uint32_t ent)
         e = getenv("GF_SMOKE_FX"); if (e && *e) { s_fx = (float)atof(e); if (!(s_fx >= 0)) s_fx = 1; if (s_fx > 4) s_fx = 4; }
         e = getenv("GF_SMOKE_MASK"); if (e) s_mask_bone = !_stricmp(e, "thoracic") ? 2 : !_stricmp(e, "none") ? -1 : 1;
         s_hash = gf_mission_hash(s_name);
-        f_play_main = lookup(0x00460CE8u); f_layer_blend = lookup(0x0046194Cu); f_play_layer = lookup(0x00460E0Cu); f_stop_layer = lookup(0x004610F4u);
+        f_play_main = lookup(GA(00460CE8)); f_layer_blend = lookup(GA(0046194C)); f_play_layer = lookup(GA(00460E0C)); f_stop_layer = lookup(GA(004610F4));
         if (!f_play_main || !f_layer_blend || !f_play_layer || !f_stop_layer) s_on = 0;
         printf("[smoke] v1090C %s: key %c plays \"%s\" (%08X) on the player's %s, blend %.2f s, %.0f s%s\n", s_on ? "ON" : "OFF",
                s_key, s_name, s_hash, s_layer < 0 ? "main controller" : "upper-body layer", s_blend, s_secs, s_test > 0 ? " (auto test)" : "");

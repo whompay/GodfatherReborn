@@ -18,6 +18,7 @@
  * Main PPU thread (gf_sit_tick from gf_trainer.c main_tick). GF_SIT=0 off, GF_SIT_TEST=<s> (soak: try to sit s seconds after the
  * player exists, stand up 8 s later). Log [sit]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -37,7 +38,7 @@ extern int gf_rag_ent_frame(uint32_t ent, float* M9, float* T3);
 extern int gf_rag_bone_slots(uint32_t ent, uint32_t anim, int* slot21, int* nslot);
 extern volatile int g_gfd_lock, g_gfd_menu;
 typedef void (*gfn)(ppu_context*);
-#define TOC 0x00B4BF60u
+#define TOC GA(00B4BF60)
 volatile int g_gf_sitting = 0;   /* read by gf_footik.c (no foot IK while seated) */
 
 static int ok(uint32_t ea) { return ea >= 0x10000u && ea < 0xF0000000u; }
@@ -51,7 +52,7 @@ static int s_nlog;
 
 static uint32_t player(void)
 {
-    __try { uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+    __try { uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
         return (ok(a) && a >= 0x17FCu) ? a - 0x17FCu : 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
 static int in_car(uint32_t pl) { const uint32_t car = rd32(pl + 0x1718u); return ok(car) && car == rd32(pl + 0x4Cu) && (rd32(pl + 0x5C4u) & 0x8u); }
@@ -81,14 +82,14 @@ static uint32_t vfunc(uint32_t ent, uint32_t off) { const uint32_t vt = rd32(ent
 /* ---------------------------------------------------------------- clips (layer 0, whole body) */
 static int play_whole(uint32_t ent, const char* clip, double blend)
 {
-    static gfn f_blend, f_play; if (!f_play) { f_blend = lookup(0x0046194Cu); f_play = lookup(0x00460E0Cu); }
+    static gfn f_blend, f_play; if (!f_play) { f_blend = lookup(GA(0046194C)); f_play = lookup(GA(00460E0C)); }
     if (!f_play || !ok(ent) || !ok(rd32(ent + 0xC4u))) return 0;
     const uint64_t b[2] = { ent, 0 }; gcall(f_blend, b, 2, blend, NULL);
     const uint64_t a[8] = { ent, gf_mission_hash(clip), 0, (uint64_t)(int64_t)-1, 1, 1, 0, 1 }; uint64_t r = 0;
     const int okc = gcall(f_play, a, 8, blend, &r);
     return okc && r;
 }
-static void stop_layer(uint32_t ent) { static gfn f; if (!f) f = lookup(0x004610F4u); if (!f || !ok(ent)) return; const uint64_t a[2] = { ent, 0 }; gcall(f, a, 2, 0.0, NULL); }
+static void stop_layer(uint32_t ent) { static gfn f; if (!f) f = lookup(GA(004610F4)); if (!f || !ok(ent)) return; const uint64_t a[2] = { ent, 0 }; gcall(f, a, 2, 0.0, NULL); }
 static uint32_t layer_hash(uint32_t ent) { const uint32_t anim = rd32(ent + 0xC4u); if (!ok(anim)) return 0; const uint32_t L = rd32(anim + 0x148u); return ok(L) ? rd32(L + 0x10u) : 0; }
 
 /* ---------------------------------------------------------------- transform: yaw (model +z = forward) + position */

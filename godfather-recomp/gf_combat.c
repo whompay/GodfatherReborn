@@ -16,6 +16,7 @@
  * whether the guess is right; fix it with GF_GUN_SLOTS without a rebuild.
  */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -45,7 +46,7 @@ static uint32_t rd32(uint32_t ea)
 /* item in hand: -2 no player, -1 empty hand, else item id; *flags = player+0x5C4 */
 static int read_item(uint32_t* flags)
 {
-    uint32_t a = rd32(0x10181290u);
+    uint32_t a = rd32(GA(10181290));
     if (!ok(a)) return -2;
     a = rd32(a + 4);
     if (!ok(a)) return -2;
@@ -64,7 +65,7 @@ static int read_item(uint32_t* flags)
  * gains bit 0x8 in the car. Both must hold. */
 static int incar_read(void)
 {
-    uint32_t a = rd32(0x10181290u);
+    uint32_t a = rd32(GA(10181290));
     if (!ok(a)) return 0;
     a = rd32(a + 4); if (!ok(a)) return 0;
     a = rd32(a);     if (!ok(a) || a < 0x17FCu) return 0;
@@ -104,7 +105,7 @@ extern int (*volatile g_pad_menu_fn)(void);
  * the vtable word (background thread, rescan every 3 s while aiming); each write re-checks the vtable. GF_AIM_DIRECT=0
  * off, PAD_KBM_AIM_DEG (cellPad.c) = degrees per mouse count, PAD_KBM_AIM_INVY=1 inverts up/down, GF_AIM_PITCH_MAX (70).
  * Log [aim]. */
-enum { GCAM_VT = 0x100417A8u, GCAM_MAX = 48 };
+enum { GCAM_VT = GA(100417A8), GCAM_MAX = 48 };
 static volatile uint32_t s_cam[GCAM_MAX]; static volatile int s_ncam = 0, s_scan_req = 0;
 /* v1044P (user: still "so bad"; log 01:00): the game makes a NEW camera object on every free-aim entry and the old ones
  * stay in RAM with a valid vtable/position. The scan often ran before the new one existed, found only dead ones, and then
@@ -207,7 +208,7 @@ static void gcam_scan(void)
  * objects sharing the player's vtable (other characters?) with their positions and distances. Log [aimdump]. */
 static uint32_t gad_player(void)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0;
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0;
     a = rd32(a + 4); if (!ok(a)) return 0;
     a = rd32(a); if (!ok(a) || a < 0x17FCu) return 0;
     return a - 0x17FCu;
@@ -336,7 +337,7 @@ static void npc_scan(void)
 {
     const uint32_t pl = gad_player(); float pp[3];
     if (!pl || !gad_pos(pl, pp)) { s_nnpc = 0; return; }
-    const uint32_t tab = rd32(0x101F3670u); if (!ok(tab)) return;
+    const uint32_t tab = rd32(GA(101F3670)); if (!ok(tab)) return;
     const uint32_t bk = rd32(tab), nb = rd32(tab + 4);
     if (!ok(bk) || nb == 0 || nb > (1u << 20)) return;
     const uint32_t myres = rd32(pl + 0xB8);
@@ -742,7 +743,7 @@ static int s_wlearn[12];                                               /* 1 = le
 static volatile int s_wpend_pos = -1; static volatile ULONGLONG s_wpend_t;
 static uint32_t wa_player(void)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0;
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0;
     a = rd32(a + 4); if (!ok(a)) return 0;
     a = rd32(a); if (!ok(a) || a < 0x17FCu) return 0;
     a -= 0x17FCu; return ok(a) ? a : 0;

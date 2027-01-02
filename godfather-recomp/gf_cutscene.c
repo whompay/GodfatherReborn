@@ -37,6 +37,7 @@
  * GF_SKIP_JUMP=0 disables the three hooks (old fast-forward only). Log: [skip-seq].
  */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -49,10 +50,10 @@ extern int ps3_fs_igc_active(void);
 extern void ps3_fs_igc_forget(void);   /* v1042V ppu_fs.cpp: stop counting the IGC dialogue files open now */
 extern void ps3_fs_igc_end_audio(void);   /* v1042Z ppu_fs.cpp: end the cutscene's audio track (GF_SKIP_AUDIO_END) */
 
-#define IGC_VT_SINGLE 0x10042B18u
-#define IGC_VT_MULTI  0x10042B90u
-#define SEQ_VT        0x1004B878u         /* SequenceInstance (streamed story IGC) */
-#define TRI_SLOTS     0x10261410u         /* Trinity playback slots */
+#define IGC_VT_SINGLE GA(10042B18)
+#define IGC_VT_MULTI  GA(10042B90)
+#define SEQ_VT        GA(1004B878)         /* SequenceInstance (streamed story IGC) */
+#define TRI_SLOTS     GA(10261410)         /* Trinity playback slots */
 #define TRI_SLOT_SZ   0xF0u
 #define TRI_NSLOTS    16
 #define GFC_MAX 64
@@ -213,7 +214,7 @@ static int gf_rain_poll(void)
 {
     static int force = -2; if (force == -2) { const char* e = getenv("GF_RAIN_FORCE"); force = e && *e ? atoi(e) : -1; }
     if (force >= 0) return force;
-    const uint32_t o = rd32(0x101DB82Cu);
+    const uint32_t o = rd32(GA(101DB82C));
     const int sched = (o >= 0x10000u && o < 0xF0000000u) ? (int)((rd32(o + 0x74) >> 16) & 4u) != 0 : 0;
     static int last = -1; const int r = s_rain_msg >= 0 ? s_rain_msg : sched;
     if (r != last) { printf("[weather] v1118B rain %s (scheduler 0x%08X flag %d, message %d)\n", r ? "ON" : "off", o, sched, s_rain_msg); fflush(stdout); last = r; }
@@ -221,7 +222,7 @@ static int gf_rain_poll(void)
 }
 static void gf_weather_event(uint32_t message, uint32_t event)
 {
-    static const uint32_t h[4] = { 0x101DB80Cu, 0x101DB7FCu, 0x101DB804u, 0x101DB7F4u };   /* FadeIn, FadeInTOD, FadeOut, FadeOutTOD */
+    static const uint32_t h[4] = { GA(101DB80C), GA(101DB7FC), GA(101DB804), GA(101DB7F4) };   /* FadeIn, FadeInTOD, FadeOut, FadeOutTOD */
     static const char* const nm[4] = { "FadeIn", "FadeInTOD", "FadeOut", "FadeOutTOD" };
     for (int i = 0; i < 4; i++) {
         if (rd32(h[i]) != event) continue;

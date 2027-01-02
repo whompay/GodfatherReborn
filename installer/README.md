@@ -16,7 +16,8 @@ cargo build --release
 
 You need:
 
-* **Your disc dump of The Godfather: The Don's Edition**: the folder that contains `PS3_GAME` (European release, BLES00043).
+* **Your disc dump of The Godfather: The Don's Edition**: the folder that contains `PS3_GAME` (European release
+  BLES00043, or US release BLUS30023).
 * **Python 3.10+** from python.org, with "Add python.exe to PATH" ticked.
 * **Visual Studio 2022 Build Tools** with the *Desktop development with C++* workload and the
   *C++ Clang Compiler for Windows* component.
@@ -32,7 +33,7 @@ godfather-installer doctor          :: check the prerequisites only
 
 The installer runs these steps:
 
-1. It reads `PARAM.SFO` and refuses any game that isn't BLES00043.
+1. It reads `PARAM.SFO` and refuses any game that isn't BLES00043 or BLUS30023.
 2. It decrypts `EBOOT.BIN` to `EBOOT.elf` with `rpcs3 --decrypt` if needed. You can also do this
    yourself in RPCS3 with *Utilities → Decrypt PS3 Binaries*.
 3. It checks the SHA-256 of `EBOOT.elf` against the version the port was made from.
@@ -145,6 +146,38 @@ edited in a Linux session are LF, the untouched ones CRLF; the SPU sources are m
 file use different endings throughout, the patch starts with `# eol lf` (or `# eol crlf`): the
 installer converts the file's endings first and then applies the hunks, so the patch holds only the
 real edits instead of every line. Run `make-patches` on Windows, because that is what players run.
+
+## Other releases (US BLUS30023)
+
+The port is written against the European executable: the patches in `installer/patches`, the hook files
+(`GA(...)` addresses, see `godfather-recomp/gf_region.h`), the launch settings and the toolkit's title code all use
+its addresses. The US disc's executable is the same program compiled again (an earlier build: same link order,
+same structure layouts, about 470 of 40,000 functions changed, none of them touched by the port), at other
+addresses. `installer/regions/BLUS30023.map.json` maps every EU address to the US one. It holds only address
+ranges and deltas, no game code or data.
+
+On a US disc the pipeline carries the port over on the player's machine (`godfather-recomp/tools/gf_region.py`):
+
+* `ppu-lift` gets the US address of its `JT_EXTRA` jump table; `spu-names` gives the SPU programs (identical in both
+  releases, 64 KB earlier in the file) their EU file names; `spu-ls` reads the local-store code at its US offset.
+* `region-patches` places every hunk of `installer/patches` in the US lifted code by the code addresses it mentions
+  (labels, return addresses, functions), checks its context line by line, and writes the US patch set and lock to
+  `.installer/region/<hash of installer/generated.lock>/`. The installer applies that set instead of `installer/`.
+  A hunk that cannot be placed exactly stops the install and names it.
+* CMake runs `gf_region.py header` for `-DGF_EBOOT=<EBOOT.elf>`: `GA(xxxxxxxx)` becomes the US address, and the
+  map is compiled in for addresses known only at run time (`PS3_USLEEP_CAP`, `PAD_CONNECT_WAIT`, toolkit hooks
+  through `title_ea()`). An address with no US counterpart fails the build.
+* Co-op only pairs games of the same release. `gf_hotfn.c` (hand-specialised EU functions, off by default) is
+  compiled out.
+
+For maintainers nothing changes: keep working against the EU release. Write new game addresses in hook files as
+`GA(00473FD4)`, not `0x00473FD4u`. The map only has to be rebuilt if a supported executable changes, from both
+decrypted EBOOT.elf files and their `ps3recomp/tools/ppu_loader.py` function lists:
+
+```bat
+python godfather-recomp\tools\gf_region_map.py build EU\EBOOT.elf EU\EBOOT.functions.json ^
+       US\EBOOT.elf US\EBOOT.functions.json installer\regions\BLUS30023.map.json --title-id BLUS30023
+```
 
 ## What the published patches contain
 

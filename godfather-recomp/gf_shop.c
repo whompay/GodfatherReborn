@@ -19,6 +19,7 @@
  * GF_SHOP=0 off. GF_SHOP_TEST=<s>: open the inventory s seconds after the player exists, the store 6 s later, close 6 s
  * after that (soak screenshots). Log [shop]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -39,7 +40,7 @@ extern void (*volatile g_fs_open_note)(const char* gpath);
 extern volatile int g_smoke_req;
 extern volatile int g_cig_mouth_req, g_cig_mouth_on;   /* gf_smoke.c v1093M cigarette in the mouth */   /* gf_smoke.c: 1 = start a smoke on the next player update */
 typedef void (*gfn)(ppu_context*);
-#define TOC 0x00B4BF60u
+#define TOC GA(00B4BF60)
 
 static int ok(uint32_t ea) { return ea >= 0x10000u && ea < 0xF0000000u; }
 static uint32_t rd32(uint32_t ea) { const uint8_t* p = vm_base + ea; return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3]; }
@@ -61,7 +62,7 @@ static double now_s(void) { return (double)GetTickCount64() / 1000.0; }
 static uint32_t player(void)
 {
     __try {
-        uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+        uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
         return (ok(a) && a >= 0x17FCu) ? a - 0x17FCu : 0;
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
 }
@@ -94,12 +95,12 @@ static uint64_t gcall2(uint32_t addr, uint64_t a0, uint64_t a1)
         g_active_ctx = cur; return c.gpr[3];
     } __except (EXCEPTION_EXECUTE_HANDLER) { g_active_ctx = cur; g_trampoline_fn = 0; return 0; }
 }
-static int money_get(void) { const uint32_t m = rd32(0x101D985Cu); return ok(m) ? (int)(int32_t)rd32(m + 0x24) : -1; }
+static int money_get(void) { const uint32_t m = rd32(GA(101D985C)); return ok(m) ? (int)(int32_t)rd32(m + 0x24) : -1; }
 static int money_set(int v)   /* main thread */
 {
-    const uint32_t m = rd32(0x101D985Cu); if (!ok(m)) return 0;
+    const uint32_t m = rd32(GA(101D985C)); if (!ok(m)) return 0;
     if (v < 0) v = 0;
-    gcall2(0x002EB6F8u, m, (uint64_t)(int64_t)v);
+    gcall2(GA(002EB6F8), m, (uint64_t)(int64_t)v);
     return money_get() == v;
 }
 
@@ -249,7 +250,7 @@ static uint32_t near_keeper(int bi, const float* pp)
         const double st = still_for(L[i], p, now);
         uint32_t h = 0, ow = 0, rv = 0; const int known = gf_world_spawn_info(L[i], &h, &ow, &rv);
         const float dx = p[0] - pp[0], dz = p[2] - pp[2], d = sqrtf(dx * dx + dz * dz);
-        const int street = known && rv == 0x1004B5E8u;
+        const int street = known && rv == GA(1004B5E8);
         if (known && ow && !rv && fok(rdf(L[i] + 0x14C8u)) && rdf(L[i] + 0x14C8u) > 0.0f) keeper_note(L[i], ow, bi);   /* v1110X */
         if (d < r && d < gd && st >= 2.0 && !street && fabsf(p[1] - pp[1]) < 1.2f) { got = L[i]; gd = d; }
         if (log && o < (int)sizeof buf - 120) o += snprintf(buf + o, sizeof buf - (size_t)o, " [%08X %.1f m %s%.0fs class %08X owner %08X req %08X%s]",
@@ -642,7 +643,7 @@ void gf_tailor_apply_mark(uint32_t pl, uint32_t mode, int phase)
 typedef struct { uint32_t h, v; } tp_kv;
 static int tp_map(tp_kv* out, int max)
 {
-    const uint32_t mgr = tp_rd32(0x10181064u); if (!tp_ok(mgr, 0x40)) return -1;
+    const uint32_t mgr = tp_rd32(GA(10181064)); if (!tp_ok(mgr, 0x40)) return -1;
     const uint32_t m = mgr + 0x2Cu; uint32_t head = 0, size = 0;
     for (int lay = 0; lay < 2 && !head; lay++) {   /* {alloc, _Myhead, _Mysize} or {_Myhead, _Mysize} */
         const uint32_t hh = tp_rd32(m + (lay ? 0u : 4u)), sz = tp_rd32(m + (lay ? 4u : 8u));
@@ -715,7 +716,7 @@ static void gf_tailor_tick(void)
         memcpy(prev, cur, sizeof(tp_kv) * (size_t)nc); np = nc;
     } else { static int k3; if (k3++ < 3) { printf("[tailor] clothing map not readable (%d)\n", nc); fflush(stdout); } }
     {   /* MobFace blob + editor state */
-        const uint32_t P = tp_rd32(0x10181060u), E = tp_rd32(0x10180F88u);
+        const uint32_t P = tp_rd32(GA(10181060)), E = tp_rd32(GA(10180F88));
         const uint32_t face = P ? tp_rd32(P + 0x1C) : 0, bp = face ? tp_rd32(face + 0x4) : 0, bs = face ? tp_rd32(face + 0x8) : 0;   /* v1111U: face object {model, blob, size} */
         uint32_t ck = 0; if (tp_ok(bp, bs) && bs && bs < 0x100000u) { __try { for (uint32_t i = 0; i < bs; i++) ck = ck * 131u + vm_base[bp + i]; } __except (EXCEPTION_EXECUTE_HANDLER) { ck = 0; } }
         const uint32_t es = E ? tp_rd32(E + 0x38) : 0xFFFFFFFFu;
@@ -757,7 +758,7 @@ static int tv_call(uint32_t addr, uint32_t toc, uint64_t a0, uint64_t a1, uint64
     }
 }
 static int tv_g(uint32_t addr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t* ret) { return tv_call(addr, TOC, a0, a1, a2, a3, ret); }
-enum { TV_EGLOB = 0x10180F88u, TV_CGLOB = 0x10180F8Cu, TV_PGLOB = 0x10181060u, TV_ALLOC = 0x101EC778u, TV_ARG5 = 0x10012630u, TV_EVT = 0x10108DC8u };
+enum { TV_EGLOB = GA(10180F88), TV_CGLOB = GA(10180F8C), TV_PGLOB = GA(10181060), TV_ALLOC = GA(101EC778), TV_ARG5 = GA(10012630), TV_EVT = GA(10108DC8) };
 static int s_tv_on = -1, s_tv_st, s_tv_frames; static uint32_t s_tv_E, s_tv_lastst = 0xFFFFFFFFu; static double s_tv_t0, s_tv_ts;
 static double tv_ms(void) { return (tp_qpc() - s_tv_t0) * 1000.0; }
 static void tv_flags(const char* why)
@@ -824,7 +825,7 @@ static void tv_shutdown(const char* why)   /* v1111Z: EVERY exit goes through th
 {
     if (!s_tv_E || tp_rd32(TV_EGLOB) != s_tv_E) { printf("[tailor] v1111Z shutdown (%s): editor not ours any more (%08X)\n", why, tp_rd32(TV_EGLOB)); fflush(stdout); s_tv_E = 0; s_tv_st = 0; return; }
     printf("[tailor] v1111Z shutting the editor down (%s)\n", why); fflush(stdout);
-    if (!tv_g(0x00010EACu, s_tv_E, 0, 0, 0, NULL)) { printf("[tailor] v1111Z shutdown faulted -- editor %08X left alive\n", s_tv_E); fflush(stdout); s_tv_E = 0; s_tv_st = 0; return; }
+    if (!tv_g(GA(00010EAC), s_tv_E, 0, 0, 0, NULL)) { printf("[tailor] v1111Z shutdown faulted -- editor %08X left alive\n", s_tv_E); fflush(stdout); s_tv_E = 0; s_tv_st = 0; return; }
     tv_flags("shutdown called"); s_tv_st = 5; s_tv_frames = 0; s_tv_ts = tp_qpc(); s_tv_lastst = 5;
 }
 static void gf_tailor_edtest_tick(uint32_t pl)
@@ -845,25 +846,25 @@ static void gf_tailor_edtest_tick(uint32_t pl)
         if (GetAsyncKeyState(VK_MENU) & 0x8000) { s_tv_poke = 3; s_tv_req_slot = TV_SLOT_HATS; s_tv_req_idx = -1; }   /* v1111ZC Alt+F12: next hat */
         printf("[tailor] v1111ZB F12%s\n", s_tv_poke == 1 ? " + Shift: BEFORE-purchase outfit" : s_tv_poke == 2 ? " + Ctrl: AFTER-purchase outfit" : ": plain round trip"); fflush(stdout);
         s_tv_t0 = tp_qpc(); uint64_t mem = 0;
-        if (!tv_g(0x000283D4u, 0x88, 0, 0, 0, &mem) || !tp_ok((uint32_t)mem, 0x88)) { printf("[tailor] v1111V new(0x88) failed (%08X)\n", (uint32_t)mem); fflush(stdout); return; }
+        if (!tv_g(GA(000283D4), 0x88, 0, 0, 0, &mem) || !tp_ok((uint32_t)mem, 0x88)) { printf("[tailor] v1111V new(0x88) failed (%08X)\n", (uint32_t)mem); fflush(stdout); return; }
         const uint32_t alloc = tp_rd32(TV_ALLOC);
         printf("[tailor] v1111V F12: creating the MobFace editor at %08X (allocator %08X) | player %08X, P %08X, face %08X model %08X blob %08X size %u\n",
                (uint32_t)mem, alloc, pl, P, face, tp_rd32(face), tp_rd32(face + 4), tp_rd32(face + 8)); fflush(stdout);
-        if (!tv_g(0x00013ADCu, mem, alloc, TV_ARG5, 0, NULL)) return;
+        if (!tv_g(GA(00013ADC), mem, alloc, TV_ARG5, 0, NULL)) return;
         s_tv_E = tp_rd32(TV_EGLOB);
         if (s_tv_E != (uint32_t)mem) { printf("[tailor] v1111V ctor did not publish the editor (global %08X) -- abort, %08X leaked\n", s_tv_E, (uint32_t)mem); fflush(stdout); s_tv_E = 0; return; }
         if (tp_rd32(s_tv_E + 0x38) == 0) wr32(s_tv_E + 0x38, 1);   /* as func_00394754 */
         tv_flags("editor created"); s_tv_st = 1; s_tv_ts = tp_qpc(); s_tv_lastst = 0xFFFFFFFFu; return; }
     case 1: case 3: {
         if (tp_rd32(TV_EGLOB) != s_tv_E) { printf("[tailor] v1111V editor global changed under us (%08X) -- test aborted\n", tp_rd32(TV_EGLOB)); fflush(stdout); s_tv_E = 0; s_tv_st = 0; return; }
-        if (!tv_g(0x00011C3Cu, s_tv_E, 0, 0, 0, NULL)) { tv_shutdown("update faulted"); return; }   /* v1111W: 11C3C = func_005E8484 update (10EAC = func_005E0830 is the SHUTDOWN -> state 5) */
+        if (!tv_g(GA(00011C3C), s_tv_E, 0, 0, 0, NULL)) { tv_shutdown("update faulted"); return; }   /* v1111W: 11C3C = func_005E8484 update (10EAC = func_005E0830 is the SHUTDOWN -> state 5) */
         s_tv_frames++;
         const uint32_t es = tp_rd32(s_tv_E + 0x38);
         if (es != s_tv_lastst) { char w[48]; snprintf(w, sizeof w, "state -> %u (frame %d)", es, s_tv_frames); tv_flags(w); s_tv_lastst = es; }
         if (tp_qpc() - s_tv_ts > 20.0) { tv_flags("TIMEOUT"); tv_shutdown("timeout"); return; }
         if (s_tv_st == 1 && es == 4) {
             uint64_t r = 0; tv_poke_outfit(); const double t = tp_qpc();   /* v1111ZB */
-            const int okc = tv_g(0x00010C9Cu, tp_rd32(TV_PGLOB), 0, 0, 0, &r);
+            const int okc = tv_g(GA(00010C9C), tp_rd32(TV_PGLOB), 0, 0, 0, &r);
             printf("[tailor] v1111V parse+generate func_005E9340(P) %s -> %u in %.2f ms\n", okc ? "ok" : "FAILED", (uint32_t)r, (tp_qpc() - t) * 1000.0); fflush(stdout);
             if (!okc) { tv_shutdown("parse faulted"); return; }
             tv_flags("after parse"); s_tv_st = 3; s_tv_frames = 0; s_tv_ts = tp_qpc(); return;
@@ -879,16 +880,16 @@ static void gf_tailor_edtest_tick(uint32_t pl)
         /* v1111ZA: detach the player's model FIRST, like the tailor screen enter (func_00394754 -> func_001B4340(player) =
          * player->vt+0x108(player, 0)). 141AC(P, 0) destroys the old baked model; destroying it while still attached hung
          * the main thread (v1111X / v1111Z). Re-attached by func_001BC370 below in the same tick. */
-        if (!pl || !tv_g(0x001B4340u, pl, 0, 0, 0, NULL)) { printf("[tailor] v1111ZA could not detach the player's model -- no bake\n"); fflush(stdout); tv_shutdown("detach failed"); return; }
-        int okc = tv_g(0x000141ACu, P, 0, 0, 0, NULL)
-               && tv_g(0x000132ACu, s_tv_E, tp_rd32(P + 0x18), 0, 0, &face)
+        if (!pl || !tv_g(GA(001B4340), pl, 0, 0, 0, NULL)) { printf("[tailor] v1111ZA could not detach the player's model -- no bake\n"); fflush(stdout); tv_shutdown("detach failed"); return; }
+        int okc = tv_g(GA(000141AC), P, 0, 0, 0, NULL)
+               && tv_g(GA(000132AC), s_tv_E, tp_rd32(P + 0x18), 0, 0, &face)
                && tp_ok((uint32_t)face, 12)
-               && tv_g(0x000141ACu, P, face, 0, 0, NULL)
-               && tv_g(0x00012B7Cu, s_tv_E, face, 0, 0, NULL);   /* v1111X: func_005E40D0(E, face) BUILDS face->model (func_005E3D70) */
+               && tv_g(GA(000141AC), P, face, 0, 0, NULL)
+               && tv_g(GA(00012B7C), s_tv_E, face, 0, 0, NULL);   /* v1111X: func_005E40D0(E, face) BUILDS face->model (func_005E3D70) */
         if (okc && !tp_ok(tp_rd32((uint32_t)face), 4)) { printf("[tailor] v1111X face %08X has NO model after func_005E40D0 -- not applied to the player\n", (uint32_t)face); okc = 0; }
         printf("[tailor] v1111X bake %s in %.2f ms: old face %08X -> new face %08X model %08X blob %08X size %u\n", okc ? "ok" : "FAILED", (tp_qpc() - t) * 1000.0,
                oldface, (uint32_t)face, tp_rd32((uint32_t)face), tp_rd32((uint32_t)face + 4), tp_rd32((uint32_t)face + 8)); fflush(stdout);
-        if (okc && pl) { t = tp_qpc(); okc = tv_g(0x001BC370u, pl, 1, 0, 0, NULL);
+        if (okc && pl) { t = tp_qpc(); okc = tv_g(GA(001BC370), pl, 1, 0, 0, NULL);
             printf("[tailor] v1111V func_001BC370(player %08X, 1) %s in %.2f ms -- the player should look the same (round trip)\n", pl, okc ? "ok" : "FAILED", (tp_qpc() - t) * 1000.0); fflush(stdout); }
         tv_flags("done"); printf("[tailor] v1111V total %.0f ms\n", tv_ms()); fflush(stdout);
         /* v1111Y: tear down like the menu close func_00393EE4: shutdown thunk 10EAC (state 5, releases E+0x34), then keep
@@ -897,7 +898,7 @@ static void gf_tailor_edtest_tick(uint32_t pl)
     case 5: {
         if (tp_rd32(TV_EGLOB) != s_tv_E) { printf("[tailor] v1111Y editor global changed during shutdown (%08X) -- someone else deleted it\n", tp_rd32(TV_EGLOB)); fflush(stdout); s_tv_E = 0; s_tv_st = 0; return; }
         const uint32_t es = tp_rd32(s_tv_E + 0x38);
-        if (es == 5) { if (!tv_g(0x00011C3Cu, s_tv_E, 0, 0, 0, NULL)) { printf("[tailor] v1111Y update during shutdown faulted -- editor left alive\n"); fflush(stdout); s_tv_E = 0; s_tv_st = 0; return; } }
+        if (es == 5) { if (!tv_g(GA(00011C3C), s_tv_E, 0, 0, 0, NULL)) { printf("[tailor] v1111Y update during shutdown faulted -- editor left alive\n"); fflush(stdout); s_tv_E = 0; s_tv_st = 0; return; } }
         s_tv_frames++;
         const uint32_t es2 = tp_rd32(s_tv_E + 0x38);
         if (es2 != s_tv_lastst) { char w[48]; snprintf(w, sizeof w, "shutdown state -> %u (frame %d)", es2, s_tv_frames); tv_flags(w); s_tv_lastst = es2; }
@@ -1122,7 +1123,7 @@ static int tl_row_item(int cat, int row) { int n = 0; for (int i = 0; i < TL_N; 
 static int tl_cat_count(int cat) { int n = 0; for (int i = 0; i < TL_N; i++) if (k_tl[i].cat == cat && s_tl_avail[i]) n++; return n; }
 static int tl_gstr(const char* s)   /* main thread: the name into the guest scratch buffer */
 {
-    if (!s_tl_gbuf) { uint64_t m = 0; if (!tv_g(0x000283D4u, 128, 0, 0, 0, &m) || !tp_ok((uint32_t)m, 128)) return 0; s_tl_gbuf = (uint32_t)m; }
+    if (!s_tl_gbuf) { uint64_t m = 0; if (!tv_g(GA(000283D4), 128, 0, 0, 0, &m) || !tp_ok((uint32_t)m, 128)) return 0; s_tl_gbuf = (uint32_t)m; }
     size_t n = strlen(s); if (n > 120) n = 120; memcpy(vm_base + s_tl_gbuf, s, n); vm_base[s_tl_gbuf + n] = 0; return 1;
 }
 static void tl_ownership(void)   /* main thread, at open */
@@ -1130,7 +1131,7 @@ static void tl_ownership(void)   /* main thread, at open */
     tp_kv kv[1024]; const int nk = tp_map(kv, 1024); int no = 0, na = 0;
     for (int i = 0; i < TL_N; i++) {
         uint64_t h = 0; int st = -1;
-        if (nk >= 0 && tl_gstr(k_tl[i].id) && tv_g(0x003FE410u, s_tl_gbuf, 0, 0, 0, &h)) for (int k = 0; k < nk; k++) if (kv[k].h == (uint32_t)h) { st = (int)kv[k].v; break; }
+        if (nk >= 0 && tl_gstr(k_tl[i].id) && tv_g(GA(003FE410), s_tl_gbuf, 0, 0, 0, &h)) for (int k = 0; k < nk; k++) if (kv[k].h == (uint32_t)h) { st = (int)kv[k].v; break; }
         s_tl_owned[i] = (uint8_t)(st == 3 || k_tl[i].state == 3);
         s_tl_avail[i] = (uint8_t)(!k_tl[i].need_unlock || st >= 0);
         no += s_tl_owned[i]; na += s_tl_avail[i];
@@ -1195,7 +1196,7 @@ static void tl_to_mirror(uint32_t pl)
     static int on = -1; if (on < 0) { const char* e = getenv("GF_TAILOR_MIRROR"); on = !(e && *e == '0'); }
     if (!on || !pl) return;
     const uint32_t xf = tp_rd32(pl + 0x68u); if (!tp_ok(xf, 0x50)) return;
-    if (!s_tl_mbuf) { uint64_t m = 0; if (!tv_g(0x000283D4u, 0x60, 0, 0, 0, &m) || !tp_ok((uint32_t)m, 0x60)) return; s_tl_mbuf = (uint32_t)m; }
+    if (!s_tl_mbuf) { uint64_t m = 0; if (!tv_g(GA(000283D4), 0x60, 0, 0, 0, &m) || !tp_ok((uint32_t)m, 0x60)) return; s_tl_mbuf = (uint32_t)m; }
     float M[16]; for (int i = 0; i < 16; i++) M[i] = rdf(xf + 0x10u + (uint32_t)i * 4u);
     const float tx = 1.0f, tz = 0.0f;                         /* wanted forward (+X) */
     float fx = M[8], fz = M[10]; { const float L = sqrtf(fx * fx + fz * fz); if (L < 0.1f) return; fx /= L; fz /= L; }
@@ -1216,18 +1217,18 @@ static int tl_start_editor(void)
 {
     if (tp_rd32(TV_EGLOB) || tp_rd32(TV_CGLOB) || s_tv_st) { SLOG("[tailor] v1112A editor busy (E %08X, menu %08X, F12 test %d)\n", tp_rd32(TV_EGLOB), tp_rd32(TV_CGLOB), s_tv_st); return 0; }
     uint64_t mem = 0;
-    if (!tv_g(0x000283D4u, 0x88, 0, 0, 0, &mem) || !tp_ok((uint32_t)mem, 0x88)) return 0;
-    if (!tv_g(0x00013ADCu, mem, tp_rd32(TV_ALLOC), TV_ARG5, 0, NULL)) return 0;
+    if (!tv_g(GA(000283D4), 0x88, 0, 0, 0, &mem) || !tp_ok((uint32_t)mem, 0x88)) return 0;
+    if (!tv_g(GA(00013ADC), mem, tp_rd32(TV_ALLOC), TV_ARG5, 0, NULL)) return 0;
     s_tl_E = tp_rd32(TV_EGLOB); if (s_tl_E != (uint32_t)mem) { SLOG("[tailor] v1112A editor ctor did not publish (%08X)\n", s_tl_E); s_tl_E = 0; return 0; }
     if (tp_rd32(s_tl_E + 0x38) == 0) wr32(s_tl_E + 0x38, 1);
     SLOG("[tailor] v1112A editor %08X created\n", s_tl_E); return 1;
 }
-static int tl_update(void) { return s_tl_E && tp_rd32(TV_EGLOB) == s_tl_E && tv_g(0x00011C3Cu, s_tl_E, 0, 0, 0, NULL); }
+static int tl_update(void) { return s_tl_E && tp_rd32(TV_EGLOB) == s_tl_E && tv_g(GA(00011C3C), s_tl_E, 0, 0, 0, NULL); }
 static void tl_restore(uint32_t pl);
 static void tl_begin_close(const char* why)
 {
     s_tl_ready = 0; tl_restore(player());   /* v1112D */
-    if (s_tl_E && tp_rd32(TV_EGLOB) == s_tl_E && tv_g(0x00010EACu, s_tl_E, 0, 0, 0, NULL)) { s_tl_st = TL_CLOSING; s_tl_ts = tp_qpc(); SLOG("[tailor] v1112A closing (%s): editor shutdown\n", why); }
+    if (s_tl_E && tp_rd32(TV_EGLOB) == s_tl_E && tv_g(GA(00010EAC), s_tl_E, 0, 0, 0, NULL)) { s_tl_st = TL_CLOSING; s_tl_ts = tp_qpc(); SLOG("[tailor] v1112A closing (%s): editor shutdown\n", why); }
     else { SLOG("[tailor] v1112A closing (%s): no editor to shut down\n", why); s_tl_E = 0; s_tl_st = TL_IDLE; }
 }
 static int tl_poke_parse(const int* v)   /* write the 5 slots + parse; 1 = ok */
@@ -1235,7 +1236,7 @@ static int tl_poke_parse(const int* v)   /* write the 5 slots + parse; 1 = ok */
     uint32_t bs = 0; const uint32_t bp = tv_blob(&bs); if (!bp) return 0;
     for (int s = 0; s < TV_SLOT_N; s++) wr32(bp + k_tv_slot_off[s], (uint32_t)v[s]);
     uint64_t r = 0; const double t = tp_qpc();
-    const int ok2 = tv_g(0x00010C9Cu, tp_rd32(TV_PGLOB), 0, 0, 0, &r);
+    const int ok2 = tv_g(GA(00010C9C), tp_rd32(TV_PGLOB), 0, 0, 0, &r);
     { static int nl; if (nl++ < 200) SLOG("[tailor] v1112A dress: hat %d glasses %d shoes %d upper %d lower %d -> parse %s (%u) %.0f ms\n", v[0], v[1], v[2], v[3], v[4], ok2 ? "ok" : "FAILED", (uint32_t)r, (tp_qpc() - t) * 1000.0); }
     return ok2;
 }
@@ -1243,9 +1244,9 @@ static int tl_bake(uint32_t pl)
 {
     const uint32_t P = tp_rd32(TV_PGLOB); uint64_t face = 0; const double t = tp_qpc();
     if (!pl) return 0;
-    int ok2 = tv_g(0x000141ACu, P, 0, 0, 0, NULL) && tv_g(0x000132ACu, s_tl_E, tp_rd32(P + 0x18), 0, 0, &face) && tp_ok((uint32_t)face, 12)
-           && tv_g(0x000141ACu, P, face, 0, 0, NULL) && tv_g(0x00012B7Cu, s_tl_E, face, 0, 0, NULL) && tp_ok(tp_rd32((uint32_t)face), 4);
-    if (ok2) ok2 = tv_g(0x001BC370u, pl, 1, 0, 0, NULL);
+    int ok2 = tv_g(GA(000141AC), P, 0, 0, 0, NULL) && tv_g(GA(000132AC), s_tl_E, tp_rd32(P + 0x18), 0, 0, &face) && tp_ok((uint32_t)face, 12)
+           && tv_g(GA(000141AC), P, face, 0, 0, NULL) && tv_g(GA(00012B7C), s_tl_E, face, 0, 0, NULL) && tp_ok(tp_rd32((uint32_t)face), 4);
+    if (ok2) ok2 = tv_g(GA(001BC370), pl, 1, 0, 0, NULL);
     { static int nl; if (nl++ < 200 || !ok2) SLOG("[tailor] v1112A bake %s in %.0f ms (face %08X model %08X)\n", ok2 ? "ok" : "FAILED", (tp_qpc() - t) * 1000.0, (uint32_t)face, tp_rd32((uint32_t)face)); }
     return ok2;
 }
@@ -1257,14 +1258,14 @@ static int tl_attach_live(uint32_t pl)
 {
     const uint32_t m = tp_rd32(s_tl_E + 0x24), vt = tp_rd32(pl), opd = tp_rd32(vt + 0x108);
     if (!tp_ok(m, 4) || !tp_ok(opd, 8)) { SLOG("[tailor] v1112D no live model (E+24 %08X)\n", m); return 0; }
-    const int ok2 = tv_call(tp_rd32(opd), tp_rd32(opd + 4), pl, m, 0, 0, NULL) && tv_g(0x00461E30u, pl, 0, 0, 0, NULL) && tv_g(0x00463660u, pl, pl + 0x2234u, 0, 0, NULL);
+    const int ok2 = tv_call(tp_rd32(opd), tp_rd32(opd + 4), pl, m, 0, 0, NULL) && tv_g(GA(00461E30), pl, 0, 0, 0, NULL) && tv_g(GA(00463660), pl, pl + 0x2234u, 0, 0, NULL);
     { static int nl; if (nl++ < 100 || !ok2) SLOG("[tailor] v1112D player wears the live model %08X: %s\n", m, ok2 ? "ok" : "FAILED"); }
     if (ok2) s_tl_live = 1; return ok2;
 }
 static void tl_restore(uint32_t pl)   /* put the game's own baked face back (nothing baked this visit) */
 {
     if (!s_tl_live || !pl) return;
-    tv_g(0x001B4340u, pl, 0, 0, 0, NULL); tv_g(0x001BC370u, pl, 1, 0, 0, NULL); s_tl_live = 0;
+    tv_g(GA(001B4340), pl, 0, 0, 0, NULL); tv_g(GA(001BC370), pl, 1, 0, 0, NULL); s_tl_live = 0;
     SLOG("[tailor] v1112D original model back on\n");
 }
 static void tl_buy(int i)   /* main thread, Enter on an item */
@@ -1275,10 +1276,10 @@ static void tl_buy(int i)   /* main thread, Enter on an item */
     if (!s_tl_avail[i]) { toast("Gabriel doesn't have that in your size yet"); return; }
     const int m = money_get(); if (m < 0) { toast("Not now"); return; }
     if (m < it->price) { toast("Not enough cash - the %s costs $%d", it->name, it->price); return; }
-    const uint32_t mgr = tp_rd32(0x10181064u);
+    const uint32_t mgr = tp_rd32(GA(10181064));
     if (!tp_ok(mgr, 0x40) || !tl_gstr(it->id)) { toast("The tailor can't sell that right now"); return; }
     if (it->price && !money_set(m - it->price)) { toast("The till is stuck - try again"); return; }
-    if (!tv_g(0x0038B79Cu, mgr, s_tl_gbuf, 3, 0, NULL)) { if (it->price) money_set(m); toast("The tailor can't sell that right now"); return; }
+    if (!tv_g(GA(0038B79C), mgr, s_tl_gbuf, 3, 0, NULL)) { if (it->price) money_set(m); toast("The tailor can't sell that right now"); return; }
     s_tl_owned[i] = 1; s_tl_equip[it->slot] = it->idx;
     SLOG("[tailor] v1112A bought %s (%s) for $%d -> clothing status 3\n", it->id, it->name, it->price);
     toast("Bought the %s  -$%d", it->name, it->price);
@@ -1291,9 +1292,9 @@ static int tc_call(uint32_t fn, const char* set, uint64_t a2, int* out)   /* mai
 static int tc_get(const char* set, int* npat, int* pat, int* ntint, int* tint)
 {
     int a = 0, b = 0, c = 0, d = 0;
-    if (!tc_call(0x0001211Cu, set, 0, &a) || !tc_call(0x000128BCu, set, 0, &b)) return 0;
+    if (!tc_call(GA(0001211C), set, 0, &a) || !tc_call(GA(000128BC), set, 0, &b)) return 0;
     if (a < 0 || a > 256) a = 0; if (b < 0 || b >= (a > 0 ? a : 1)) b = 0;
-    if (!tc_call(0x0001293Cu, set, (uint64_t)b, &c) || !tc_call(0x0001278Cu, set, 0, &d)) return 0;
+    if (!tc_call(GA(0001293C), set, (uint64_t)b, &c) || !tc_call(GA(0001278C), set, 0, &d)) return 0;
     if (c < 0 || c > 256) c = 0; if (d < 0 || d >= (c > 0 ? c : 1)) d = 0;
     *npat = a; *pat = b; *ntint = c; *tint = d; return 1;
 }
@@ -1323,12 +1324,12 @@ static int tc_step(int v)   /* (set << 2) | (kind << 1) | up; 1 = something chan
     if (kind == 0) {
         if (a <= 1) { toast("No other patterns for that one"); return 0; }
         const int nb = (b + dir + a) % a;
-        if (!tc_call(0x00010AFCu, set, (uint64_t)nb, NULL)) return 0;
-        int c2 = 0; if (tc_call(0x0001293Cu, set, (uint64_t)nb, &c2) && c2 > 0 && d >= c2) tc_call(0x000137BCu, set, 0, NULL);   /* keep the colour in range */
+        if (!tc_call(GA(00010AFC), set, (uint64_t)nb, NULL)) return 0;
+        int c2 = 0; if (tc_call(GA(0001293C), set, (uint64_t)nb, &c2) && c2 > 0 && d >= c2) tc_call(GA(000137BC), set, 0, NULL);   /* keep the colour in range */
     } else {
         if (c <= 1) { toast("That pattern comes in one colour"); return 0; }
         const int nd = (d + dir + c) % c;
-        if (!tc_call(0x000137BCu, set, (uint64_t)nd, NULL)) return 0;
+        if (!tc_call(GA(000137BC), set, (uint64_t)nd, NULL)) return 0;
     }
     if (tc_get(set, &a, &b, &c, &d)) tc_keep(set, b, d);
     s_tc_dirty = 1;
@@ -1340,11 +1341,11 @@ static int tc_reapply(void)   /* after a parse: the visit's choices back onto ev
     int any = 0;
     for (int k = 0; k < s_tc_nkeep; k++) {
         int a, b, c, d; if (!tc_get(s_tc_keep[k].set, &a, &b, &c, &d) || a <= 0) continue;
-        if (s_tc_keep[k].pat < a && s_tc_keep[k].pat != b) { tc_call(0x00010AFCu, s_tc_keep[k].set, (uint64_t)s_tc_keep[k].pat, NULL); any = 1; }
-        int c2 = c; tc_call(0x0001293Cu, s_tc_keep[k].set, (uint64_t)s_tc_keep[k].pat, &c2);
-        if (s_tc_keep[k].tint < c2) { tc_call(0x000137BCu, s_tc_keep[k].set, (uint64_t)s_tc_keep[k].tint, NULL); any = 1; }
+        if (s_tc_keep[k].pat < a && s_tc_keep[k].pat != b) { tc_call(GA(00010AFC), s_tc_keep[k].set, (uint64_t)s_tc_keep[k].pat, NULL); any = 1; }
+        int c2 = c; tc_call(GA(0001293C), s_tc_keep[k].set, (uint64_t)s_tc_keep[k].pat, &c2);
+        if (s_tc_keep[k].tint < c2) { tc_call(GA(000137BC), s_tc_keep[k].set, (uint64_t)s_tc_keep[k].tint, NULL); any = 1; }
     }
-    if (any) { tv_g(0x000102DCu, s_tl_E, 0, 0, 0, NULL); SLOG("[tailor] v1116B %d kept colour choice(s) re-applied after the parse\n", s_tc_nkeep); }
+    if (any) { tv_g(GA(000102DC), s_tl_E, 0, 0, 0, NULL); SLOG("[tailor] v1116B %d kept colour choice(s) re-applied after the parse\n", s_tc_nkeep); }
     return any;
 }
 static void gf_tailor_tick_v1112(uint32_t pl)   /* main thread, every frame */
@@ -1372,7 +1373,7 @@ static void gf_tailor_tick_v1112(uint32_t pl)   /* main thread, every frame */
         if (g_uiov_curtain_on && s_tl_curtain_t > 0.0 && ((s_tl_st != TL_IDLE && now_s() - s_tl_open_t > 0.12) || now_s() - s_tl_curtain_t > 8.0)) {   /* v1112J: down as soon as he is at the mirror (editor loads behind the sheet) */
             g_uiov_curtain_on = 0; SLOG("[tailor] v1112I curtain down after %.1f s\n", now_s() - s_tl_curtain_t); s_tl_curtain_t = 0.0; }
     }
-    if (!s_tl_mbuf && pl) { uint64_t m = 0; if (tv_g(0x000283D4u, 0x60, 0, 0, 0, &m) && tp_ok((uint32_t)m, 0x60)) s_tl_mbuf = (uint32_t)m; }   /* v1112I: also for gf_player_setpos */
+    if (!s_tl_mbuf && pl) { uint64_t m = 0; if (tv_g(GA(000283D4), 0x60, 0, 0, 0, &m) && tp_ok((uint32_t)m, 0x60)) s_tl_mbuf = (uint32_t)m; }   /* v1112I: also for gf_player_setpos */
     { extern volatile int g_uiov_shop_solo; g_uiov_shop_solo = s_here == ST_TAILOR; }   /* v1112J: no Tab / Pockets in the tailor */
     const int open = s_here == ST_TAILOR && now_s() - s_page_t < 0.25 && pl;
     tl_cam(pl, open);
@@ -1404,19 +1405,19 @@ static void gf_tailor_tick_v1112(uint32_t pl)   /* main thread, every frame */
             /* v1112C: the worn model is baked from THIS editor's generated data -- a new parse rewrites it under the renderer
              * (v1112B: AddressToOffset REFUSED garbage + main-thread hang on the 2nd try-on). Detach first, let 2 frames draw
              * without it, then parse + update + bake + attach in ONE tick. */
-            if (!pl || !tv_g(0x001B4340u, pl, 0, 0, 0, NULL)) { tl_begin_close("detach failed"); return; }
+            if (!pl || !tv_g(GA(001B4340), pl, 0, 0, 0, NULL)) { tl_begin_close("detach failed"); return; }
             s_tl_st = TL_DETACHED; s_tl_frames = 0; return;
         }
         if (open && s_tc_item >= 0 && s_tl_live) {   /* v1116B */
             const tl_item_t* ci = &k_tl[s_tc_item];
             if (s_tl_cur[ci->slot] != ci->idx) { s_tc_npend = 0; }
             else if (!s_tc_valid) tc_query();
-            else if (s_tc_npend) { if (!pl || !tv_g(0x001B4340u, pl, 0, 0, 0, NULL)) { s_tc_npend = 0; toast("The tailor fumbled - try again"); }
+            else if (s_tc_npend) { if (!pl || !tv_g(GA(001B4340), pl, 0, 0, 0, NULL)) { s_tc_npend = 0; toast("The tailor fumbled - try again"); }
                                    else { s_tc_busy = 1; s_tl_st = TL_CDETACH; s_tl_frames = 0; return; } }
         } else s_tc_npend = 0;
         if (!open) {   /* v1112D: final -- bake once if the outfit changed, else the original model back */
             if (s_tl_live) {
-                tv_g(0x001B4340u, pl, 0, 0, 0, NULL);
+                tv_g(GA(001B4340), pl, 0, 0, 0, NULL);
                 if (memcmp((const void*)s_tl_equip, s_tl_orig, sizeof s_tl_orig) || s_tc_dirty) {   /* v1116B: + colours / patterns */
                     if (tl_bake(pl)) { s_tl_live = 0; SLOG("[tailor] v1112D new outfit baked onto the player\n"); }
                     else { toast("The tailor fumbled - try again"); }
@@ -1426,7 +1427,7 @@ static void gf_tailor_tick_v1112(uint32_t pl)   /* main thread, every frame */
     case TL_DETACHED:
         tl_update();
         if (++s_tl_frames < 3) return;
-        if (!tl_poke_parse(s_tl_want)) { toast("The tailor fumbled - try again"); if (pl) tv_g(0x001BC370u, pl, 1, 0, 0, NULL); tl_begin_close("parse failed"); return; }
+        if (!tl_poke_parse(s_tl_want)) { toast("The tailor fumbled - try again"); if (pl) tv_g(GA(001BC370), pl, 1, 0, 0, NULL); tl_begin_close("parse failed"); return; }
         tl_update(); tl_update(); tl_update();
         if (tc_reapply()) { tl_update(); tl_update(); }   /* v1116B: the parse reset the colours to the saved ones */
         s_tc_valid = 0;
@@ -1438,18 +1439,18 @@ static void gf_tailor_tick_v1112(uint32_t pl)   /* main thread, every frame */
         int changed = 0;
         for (int q = 0; q < s_tc_npend; q++) changed |= tc_step(s_tc_pend[q]);
         s_tc_npend = 0;
-        if (changed) { tv_g(0x000102DCu, s_tl_E, 0, 0, 0, NULL); tl_update(); tl_update(); tl_update(); }
+        if (changed) { tv_g(GA(000102DC), s_tl_E, 0, 0, 0, NULL); tl_update(); tl_update(); tl_update(); }
         s_tc_busy = 0;
         if (tl_attach_live(pl)) { tc_query(); s_tl_st = TL_READY; return; }
         s_tl_live = 1; tl_restore(pl); toast("The tailor fumbled - try again"); tl_begin_close("live model failed (colours)"); return; }
     case TL_PARSED:
         if (tl_bake(pl)) { memcpy((void*)s_tl_cur, s_tl_want, sizeof s_tl_want); s_tl_st = TL_READY; }
-        else { toast("The tailor fumbled - try again"); if (pl) tv_g(0x001BC370u, pl, 1, 0, 0, NULL);   /* v1112C: never leave him detached */
+        else { toast("The tailor fumbled - try again"); if (pl) tv_g(GA(001BC370), pl, 1, 0, 0, NULL);   /* v1112C: never leave him detached */
                memcpy((void*)s_tl_cur, s_tl_want, sizeof s_tl_want); tl_begin_close("bake failed"); }
         return;
     case TL_CLOSING: {
         if (!s_tl_E || tp_rd32(TV_EGLOB) != s_tl_E) { s_tl_E = 0; s_tl_st = TL_IDLE; return; }
-        const uint32_t es = tp_rd32(s_tl_E + 0x38); if (es == 5) tv_g(0x00011C3Cu, s_tl_E, 0, 0, 0, NULL);
+        const uint32_t es = tp_rd32(s_tl_E + 0x38); if (es == 5) tv_g(GA(00011C3C), s_tl_E, 0, 0, 0, NULL);
         const uint32_t es2 = tp_rd32(s_tl_E + 0x38);
         if (es2 == 6 || es2 == 0) {
             const uint32_t vt = tp_rd32(s_tl_E);

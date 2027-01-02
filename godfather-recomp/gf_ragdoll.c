@@ -58,6 +58,7 @@
  *   being written); 48 slots in all before the oldest is let go.
  *   Blood: non-lethal hits spray a smaller splat on the wall / ground behind (GF_BLOOD=0 off). */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -101,7 +102,7 @@ void jr_hr_base(void* h, const float* base21);   /* v1069T */
 void jr_car_add(void* h, const float* rot9, const float* pos, float oy);   /* v1069C */
 void jr_car_move(void* h, const float* rot9, const float* pos);
 void jr_car_remove(void* h);
-enum { TOC = 0x00B4BF60u, NBN = 21, NP = 21, NBODY = 17, MAXR = 48, MAXS = 128, ND = 11 };   /* 17 body joints + toe / finger tips */
+enum { TOC = GA(00B4BF60), NBN = 21, NP = 21, NBODY = 17, MAXR = 48, MAXS = 128, ND = 11 };   /* 17 body joints + toe / finger tips */
 
 /* ------------------------------------------------------------------ guest memory */
 static int ok(uint32_t ea) { return ea >= 0x10000u && ea < 0xF0000000u; }
@@ -211,8 +212,8 @@ static m3 mblend(const m3* A, const m3* B, float t)   /* nlerp between two rotat
 /* ------------------------------------------------------------------ body model */
 static const char* const k_bn[NBN] = { "pelvis", "lumbar", "thoracic", "neck", "(head)", "shoulder_L", "elbow_L", "wrist_L",
     "shoulder_R", "elbow_R", "wrist_R", "hip_L", "knee_L", "ankle_L", "hip_R", "knee_R", "ankle_R", "(toes_L)", "(toes_R)", "(fingers_L)", "(fingers_R)" };
-static const uint32_t k_bs[NBN] = { 0x100000B0u, 0x1000B998u, 0x10000120u, 0x10001D30u, 0, 0x10000148u, 0x10000158u, 0x10000168u,
-    0x100001B8u, 0x100001C8u, 0x100001D8u, 0x100000C0u, 0x100000D0u, 0x100000E0u, 0x100000F0u, 0x10000100u, 0x10000110u, 0, 0, 0, 0 };
+static const uint32_t k_bs[NBN] = { GA(100000B0), GA(1000B998), GA(10000120), GA(10001D30), 0, GA(10000148), GA(10000158), GA(10000168),
+    GA(100001B8), GA(100001C8), GA(100001D8), GA(100000C0), GA(100000D0), GA(100000E0), GA(100000F0), GA(10000100), GA(10000110), 0, 0, 0, 0 };
 enum { PEL, LUM, THO, NEC, HED, SHL, ELL, WRL, SHR, ELR, WRR, HIL, KNL, ANL, HIR, KNR, ANR, TOL, TOR, FIL, FIR };
 static const float k_rad[NP] = { .12f, .12f, .14f, .07f, .11f, .07f, .05f, .04f, .07f, .05f, .04f, .09f, .07f, .06f, .09f, .07f, .06f, .035f, .035f, .03f, .03f };
 static const float k_mass[NP] = { 4.f, 4.f, 5.f, 1.f, 2.f, 1.5f, 1.f, .5f, 1.5f, 1.f, .5f, 3.5f, 1.8f, .8f, 3.5f, 1.8f, .8f, .3f, .3f, .25f, .25f };   /* torso heavy, hands light */
@@ -742,7 +743,7 @@ static void rag_release(rag_t* r) { if (r->jh) jr_destroy(r->jh); r->jh = NULL; 
 static int s_carhit = 1;
 static uint32_t player_car(v3* vel)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
     if (!ok(a) || a < 0x17FCu) return 0;
     const uint32_t pl = a - 0x17FCu; if (!ok(pl)) return 0;
     const uint32_t car = rd32(pl + 0x1718u);
@@ -1769,12 +1770,12 @@ static void kd_try(uint32_t ent)
     if (!s_kd_test || s_kd.ent || now_ms() < s_kd_cool) return;
     s_kd.ent = ent; s_kd.t0 = now_ms(); s_kd.next = s_kd.t0 + 100.0;
     kd_log("before");
-    gfn ff = lookup(0x0023452Cu);
+    gfn ff = lookup(GA(0023452C));
     const int okc = s_kd_test == 1 ? gcall(ff, ent, 0, 0) : 0;
     if (s_kd_test == 1) { printf("[kd] v1097K forceFall(func_0023452C) on %08X: %s\n", ent, okc ? "called" : "FAULT/missing"); fflush(stdout); }
     if (s_kd_test == 3) {   /* v1097K-2: play a recovery-table anim (GF_KD_ANIM, default flatToCrawl 0xBF6796A9) on the main controller */
         static uint32_t ah = 0; if (!ah) { const char* e = getenv("GF_KD_ANIM"); ah = e && *e ? (uint32_t)strtoul(e, 0, 16) : 0xBF6796A9u; }
-        gfn fp = lookup(0x00460CE8u); ppu_context* cur = g_active_ctx; uint64_t rv = 0; int okp = 0;
+        gfn fp = lookup(GA(00460CE8)); ppu_context* cur = g_active_ctx; uint64_t rv = 0; int okp = 0;
         if (fp && cur) {
             __try { static ppu_context c; memcpy(&c, cur, sizeof c); c.gpr[1] = ((uint32_t)cur->gpr[1] - 0x1000u) & ~0xFull;
                 c.gpr[2] = TOC; c.gpr[3] = ent; c.gpr[4] = ah; c.gpr[5] = 1; c.gpr[6] = 0; c.lr = 0; g_active_ctx = &c; fp(&c);
@@ -2076,7 +2077,7 @@ static void rag_shot(rag_t* r, v3 hit, v3 sh, float dmg)
 }
 static uint32_t player_ent(void)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0; a = rd32(a + 4); if (!ok(a)) return 0; a = rd32(a);
     return (ok(a) && a >= 0x17FCu) ? a - 0x17FCu : 0;
 }
 /* the PainStateMachine's damage record (sm+0x54: +0x60 shooter, +0x6C hit point, +0x78 damage) changed = a new bullet */
@@ -2130,7 +2131,7 @@ static int gcallx(gfn f, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, dou
 }
 static int kd_play(uint32_t ent, uint32_t hash)
 {
-    uint64_t rv = 0; const int okc = gcallx(lookup(0x00460CE8u), ent, hash, 1, 0, 0.0, &rv);   /* func_00460CE8(ent, hash, 1, 0) */
+    uint64_t rv = 0; const int okc = gcallx(lookup(GA(00460CE8)), ent, hash, 1, 0, 0.0, &rv);   /* func_00460CE8(ent, hash, 1, 0) */
     return okc && rv;
 }
 static int kd_wanted(uint32_t ent, v3 hit, v3 sh, float dmg, float hp)
@@ -2163,7 +2164,7 @@ static int kd_start(uint32_t ent, v3 hit, v3 sh, float dmg)
     if (!rag_bones(r, ent, anim)) { r->state = 0; r->kd = 0; return 0; }
     r->state = 1; r->hit_leg = r->hit_arm = -1; r->bhv_zone = -1; r->bhv_on = 0; r->bhv_last = -1; r->bh.prog = BHV_NONE;
     kd_cool(ent); g_kd_dump_req = 1;   /* frames, only with GF_KD_DUMP */
-    { uint64_t rv = 0; const int okh = gcallx(lookup(0x00234994u), ent, 1, 0, 0, 6.0, &rv);   /* the AI's generic hold request, 6 s */
+    { uint64_t rv = 0; const int okh = gcallx(lookup(GA(00234994)), ent, 1, 0, 0, 6.0, &rv);   /* the AI's generic hold request, 6 s */
       HLOG("[kd] v1097N ent=%08X KNOCKDOWN start (dmg %.0f, hp %.0f), AI hold %s\n", ent, dmg, rdf(ent + 0x14C8), okh ? "ok" : "FAILED"); }
     return 1;
 }
@@ -2775,7 +2776,7 @@ static void aimhud_tick(uint32_t pl)
     int k = -1; for (int i = 0; i < 16; i++) if (cache[i].ent == t) { k = i; break; }
     if (k < 0) {
         k = ci; ci = (ci + 1) % 16; cache[k].ent = t; cache[k].name[0] = 0;
-        uint64_t obj = 0; gfn f = lookup(0x0012D5BCu);
+        uint64_t obj = 0; gfn f = lookup(GA(0012D5BC));
         if (f && gcallx(f, t, 0, 0, 0, 0.0, &obj) && ok((uint32_t)obj)) {
             const uint32_t o = (uint32_t)obj, w0 = rd32(o), w1 = rd32(o + 4), w2 = rd32(o + 8);
             const uint32_t cand[6] = { w0, w0 + 4u, w0 + 8u, w0 + 12u, w0 + 16u, o };
@@ -2797,7 +2798,7 @@ int gf_npc_name(uint32_t t, char* out, int cap)
     static struct { uint32_t ent; char name[64]; } cache[16]; static int ci;
     __try {
         for (int i = 0; i < 16; i++) if (cache[i].ent == t && cache[i].name[0]) { snprintf(out, (size_t)cap, "%s", cache[i].name); return 1; }
-        uint64_t obj = 0; gfn f = lookup(0x0012D5BCu); char nm[64] = "";
+        uint64_t obj = 0; gfn f = lookup(GA(0012D5BC)); char nm[64] = "";
         if (f && gcallx(f, t, 0, 0, 0, 0.0, &obj) && ok((uint32_t)obj)) {
             const uint32_t o = (uint32_t)obj, w0 = rd32(o);
             const uint32_t cand[6] = { w0, w0 + 4u, w0 + 8u, w0 + 12u, w0 + 16u, o };
@@ -2819,9 +2820,9 @@ static int vt_fg(void) { HWND h = GetForegroundWindow(); DWORD pid = 0; if (h) G
 static int vt_say(uint32_t ent, uint32_t id, uint32_t* res)
 {
     ppu_context* cur = g_active_ctx; if (!cur) return 0;
-    gfn f_push = lookup(0x0009764Cu), f_say = lookup(0x00239EDCu), f_pop = lookup(0x0009767Cu);
+    gfn f_push = lookup(GA(0009764C)), f_say = lookup(GA(00239EDC)), f_pop = lookup(GA(0009767C));
     if (!f_push || !f_say || !f_pop) return 0;
-    const uint32_t tab = rd32(TOC - 0x5EACu); if (ok(tab) && id < 0xD8) wrf(tab + 16u * id + 8u, -100000.0f);
+    const uint32_t tab = rd32(GA(00B460B4) /* TOC-0x5EAC */); if (ok(tab) && id < 0xD8) wrf(tab + 16u * id + 8u, -100000.0f);
     const uint32_t base = ((uint32_t)cur->gpr[1] - 0x1000u) & ~0xFu, buf = base - 0x40u, sp = buf - 0x200u;
     static ppu_context c; int okc = 0;
     __try {
@@ -3014,12 +3015,12 @@ static void mouth_post(uint32_t anim, uint32_t ent)
         gfn fb = lookup(vfunc(ent, 0x94)); ppu_context* c = g_active_ctx; const uint32_t s = c ? (((uint32_t)c->gpr[1] - 0x800u) & ~0xFu) : 0;
         const uint32_t tab = rd32(anim + 0x78); const int nb = anim_nbones(anim);
         if (fb && s && ok(tab) && nb > 0) {
-            s_mc.sj = mouth_slot(fb, ent, s, tab, nb, 0x10000198u);  /* JO_mandible */
-            s_mc.se1 = mouth_slot(fb, ent, s, tab, nb, 0x10000188u); /* JO_eye_L */
-            s_mc.se2 = mouth_slot(fb, ent, s, tab, nb, 0x100001A8u); /* JO_eye_R */
-            s_mc.ssl = mouth_slot(fb, ent, s, tab, nb, 0x10000148u); /* JO_shoulder_L */
-            s_mc.ssr = mouth_slot(fb, ent, s, tab, nb, 0x100001B8u); /* JO_shoulder_R */
-            s_mc.nec = mouth_slot(fb, ent, s, tab, nb, 0x10001D30u); /* JO_neck */
+            s_mc.sj = mouth_slot(fb, ent, s, tab, nb, GA(10000198));  /* JO_mandible */
+            s_mc.se1 = mouth_slot(fb, ent, s, tab, nb, GA(10000188)); /* JO_eye_L */
+            s_mc.se2 = mouth_slot(fb, ent, s, tab, nb, GA(100001A8)); /* JO_eye_R */
+            s_mc.ssl = mouth_slot(fb, ent, s, tab, nb, GA(10000148)); /* JO_shoulder_L */
+            s_mc.ssr = mouth_slot(fb, ent, s, tab, nb, GA(100001B8)); /* JO_shoulder_R */
+            s_mc.nec = mouth_slot(fb, ent, s, tab, nb, GA(10001D30)); /* JO_neck */
             s_mc.ok = s_mc.sj >= 0 && s_mc.ssl >= 0 && s_mc.ssr >= 0 && s_mc.nec >= 0;
         }
         /* v1117D (user: "just the jaw moving down without the mouth opening"): the lips are NOT skinned to JO_mandible. Face rig
@@ -3429,12 +3430,12 @@ void gf_ragdoll_init(void)
     if (s_rec_on) { s_rec = fopen("rag_rec.bin", "wb");
         char full[512]; full[0] = 0; GetFullPathNameA("rag_rec.bin", sizeof full, full, NULL);
         printf("[rag] v1055C recorder: %s %s\n", full, s_rec ? "open" : "FAILED to open"); fflush(stdout); }
-    o_pain_act = lookup(0x001A4E1Cu); o_npc_act = lookup(0x00148088u); o_base_act = lookup(0x0014DD08u); o_pain_evt = lookup(0x001A1AACu);
+    o_pain_act = lookup(GA(001A4E1C)); o_npc_act = lookup(GA(00148088)); o_base_act = lookup(GA(0014DD08)); o_pain_evt = lookup(GA(001A1AAC));
     if (!o_pain_act || !o_npc_act || !o_base_act || !o_pain_evt) { printf("[rag] v1056C: a game function is missing -- off\n"); fflush(stdout); s_on = 0; return; }
-    ppu_register_function(0x001A4E1Cu, hk_pain_act);
-    ppu_register_function(0x001A1AACu, hk_pain_evt);   /* v1069H */
-    ppu_register_function(0x00148088u, hk_npc_act);
-    ppu_register_function(0x0014DD08u, hk_base_act);
+    ppu_register_function(GA(001A4E1C), hk_pain_act);
+    ppu_register_function(GA(001A1AAC), hk_pain_evt);   /* v1069H */
+    ppu_register_function(GA(00148088), hk_npc_act);
+    ppu_register_function(GA(0014DD08), hk_base_act);
     { HANDLE h = CreateThread(NULL, 256u << 10, watch_thread, NULL, 0, NULL); if (h) CloseHandle(h); }
     printf("[rag] v1069H ready (%s physics): ragdoll deaths %s, up to %d moving bodies, push x%.2f, muscle tone x%.2f, gravity %.2f | live hit reactions %s (x%.2f, up to %d), brace %s, leg-shot stumble %s\n",
            s_jolt ? "Jolt rigid-body" : "particle", s_phys ? "ON" : "OFF (log only)", s_max, s_push, s_tone, s_grav, s_hit_on ? "ON" : "OFF", s_hit_scale, s_hit_max, s_brace ? "ON" : "OFF", s_stumble ? "ON" : "OFF");

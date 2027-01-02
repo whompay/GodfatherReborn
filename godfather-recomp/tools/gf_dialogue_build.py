@@ -14,7 +14,20 @@ def h(t):
     return x
 def norm(t): return re.sub(r'[^a-z0-9]', '', t.lower())
 USR, OUT = sys.argv[1], sys.argv[2]
-lh2 = next(u for o, u in gf_str.chunks(os.path.join(USR, 'godfather_v4', 'text', '310D3A42.str')))
+def lh2_table(path):
+    return next(u for o, u in gf_str.chunks(path))
+def lh2_keys(t):
+    n = struct.unpack('>I', t[0xA0:0xA4])[0]
+    return set(struct.unpack('>%dI' % n, t[0xB0:0xB0 + 4 * n]))
+# The English subtitle table is 310D3A42.str on the European disc; other releases (US BLUS30023) store the same
+# tables under other hashed names. Take the table whose keys name the most voice streams.
+TXT = os.path.join(USR, 'godfather_v4', 'text')
+_streams = {h(f[:-8]) for d in os.listdir(os.path.join(USR, 'audiostreams')) if os.path.isdir(os.path.join(USR, 'audiostreams', d))
+            for f in os.listdir(os.path.join(USR, 'audiostreams', d)) if f.endswith('.exa.snu')}
+_cands = ['310D3A42.str'] if os.path.isfile(os.path.join(TXT, '310D3A42.str')) else sorted(f for f in os.listdir(TXT) if f.endswith('.str'))
+_best = max(_cands, key=lambda f: len(lh2_keys(lh2_table(os.path.join(TXT, f))) & _streams))
+lh2 = lh2_table(os.path.join(TXT, _best))
+print('subtitles: %s' % _best)
 n = struct.unpack('>I', lh2[0xA0:0xA4])[0]
 keys = struct.unpack('>%dI' % n, lh2[0xB0:0xB0 + 4 * n]); offs = struct.unpack('>%dI' % n, lh2[0xB0 + 4 * n:0xB0 + 8 * n])
 idx = {k: i for i, k in enumerate(keys)}

@@ -35,6 +35,7 @@
  * 1.5 s at a point 15 m in front of it). GF_COOP_COMBAT_ECHO_HURT=1 (echo: forward puppet damage to yourself).
  * Log [coop-combat]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -59,7 +60,7 @@ extern uint32_t gf_proxy_ent_of(uint16_t netid);                                
 extern int gf_coop_world_host_peds(uint32_t* ents, uint16_t* ids, float (*pos)[3], int max);   /* gf_coop_world.c (W) */
 extern uint16_t gf_proxy_netid_any(uint32_t ent);                                        /* gf_coop_proxy.c, v1065G (ignores the grab hold) */
 
-enum { GAME_TOC = 0x00B4BF60u, VT_WEAPON = 0x10043FA0u, MSG_DAMAGE = 0x101DB968u,
+enum { GAME_TOC = GA(00B4BF60), VT_WEAPON = GA(10043FA0), MSG_DAMAGE = GA(101DB968),
        EV_WEAPON = 0x0130, EV_SHOT = 0x0131, EV_HIT = 0x0132, EV_PHURT = 0x0133,
        EV_WEAPON_R = 0x0135, EV_SHOT_R = 0x0136 };   /* v1072X3: relayed copies for joiners that are not our direct peer */
 typedef void (*gfn)(ppu_context*);
@@ -86,7 +87,7 @@ static int r32(uint32_t ea, uint32_t* out) { if (!acc(ea, 4, 0)) return 0; __try
 static uint32_t player(void)
 {
     uint32_t a;
-    if (!r32(0x10181290u, &a) || !ea_ok(a, 8)) return 0;
+    if (!r32(GA(10181290), &a) || !ea_ok(a, 8)) return 0;
     if (!r32(a + 4, &a) || !ea_ok(a, 4)) return 0;
     if (!r32(a, &a) || a < 0x17FCu) return 0;
     a -= 0x17FCu; return ea_ok(a, 0x2000) ? a : 0;
@@ -131,7 +132,7 @@ static uint64_t vcall(uint32_t obj, uint32_t slot, uint64_t a1, uint64_t a2)
 {
     uint32_t vt, opd, fn, toc;
     if (!r32(obj, &vt) || !r32(vt + slot, &opd) || !r32(opd, &fn) || !r32(opd + 4, &toc) || !fn) return 0;
-    if (vt == 0x1005F6C8u) { static int lg; if (lg++ < 10) { printf("[coop-combat] v1127C refused vt+0x%X on DESTROYED object %08X (base vtable 1005F6C8)\n", slot, obj); fflush(stdout); } return 0; }   /* v1127C */
+    if (vt == GA(1005F6C8)) { static int lg; if (lg++ < 10) { printf("[coop-combat] v1127C refused vt+0x%X on DESTROYED object %08X (base vtable 1005F6C8)\n", slot, obj); fflush(stdout); } return 0; }   /* v1127C */
     const uint64_t a[3] = { obj, a1, a2 }; return gcall_toc(fn, toc, a, 3, 0.0);
 }
 static uint32_t scratch(uint32_t off)   /* guest stack area above our call frames (callee frames start 0x1000 below sp) */
@@ -237,11 +238,11 @@ uint32_t create_item_v72(const uint8_t guid[16])   /* v1072X3: creation part of 
     const uint32_t pl = player(), buf = scratch(0); uint32_t owner;
     if (!pl || !buf || !r32(pl + 0x18u, &owner) || !owner) return 0;
     __try { memcpy(vm_base + buf, guid, 16); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
-    const uint32_t reg = rd32(0x10181088u);
-    if (!ea_ok(reg, 4) || !(uint32_t)gcall(0x004AD7F0u, reg, buf, 0, 0, 0)) { st_create_fail++; printf("[coop-combat] weapon template %08X%08X.. unknown to the registry\n", be32(guid), be32(guid + 4)); fflush(stdout); return 0; }
-    const uint32_t it = (uint32_t)gcall(0x0029B9F0u, buf, owner, 0, 0, 1);
+    const uint32_t reg = rd32(GA(10181088));
+    if (!ea_ok(reg, 4) || !(uint32_t)gcall(GA(004AD7F0), reg, buf, 0, 0, 0)) { st_create_fail++; printf("[coop-combat] weapon template %08X%08X.. unknown to the registry\n", be32(guid), be32(guid + 4)); fflush(stdout); return 0; }
+    const uint32_t it = (uint32_t)gcall(GA(0029B9F0), buf, owner, 0, 0, 1);
     if (!item_alive(it, 0)) { st_create_fail++; printf("[coop-combat] creating weapon %08X%08X.. failed (got %08X)\n", be32(guid), be32(guid + 4), it); fflush(stdout); return 0; }
-    gcall(0x000E8EC4u, it, 1, 0, 0, 0);   /* same flag the trainer's give leaves set (+0xF0 |= 0x40) */
+    gcall(GA(000E8EC4), it, 1, 0, 0, 0);   /* same flag the trainer's give leaves set (+0xF0 |= 0x40) */
     const uint32_t ivt = rd32(it);
     __try { printf("[coop-combat] created weapon item %08X vt %08X%s type 0x%02X gun %d clip %d ammo table %08X holder %08X\n", it, ivt, ivt == VT_WEAPON ? "" : " (not the gun class)",
                    vm_base[it + 0xD9], vm_base[it + 0xD4], (int)rd32(it + 0x1EC), rd32(it + 0x1D4), weak(it + 0x134)); if (ivt == VT_WEAPON) wr32(it + 0x1EC, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { }
@@ -255,7 +256,7 @@ static void link_holder(uint32_t it, uint32_t pup)
 {
     const uint32_t ref = it + 0x134u, h = pup + 0x38u; uint32_t old;
     if (!r32(ref, &old) || old == h || !acc(h, 8, 1)) return;
-    if (old) gcall(0x00405360u, old, ref, 0, 0, 0);   /* unlink from the previous holder's list */
+    if (old) gcall(GA(00405360), old, ref, 0, 0, 0);   /* unlink from the previous holder's list */
     __try { wr32(ref, h); wr32(ref + 4, rd32(h + 4)); wr32(h + 4, ref); } __except (EXCEPTION_EXECUTE_HANDLER) { }
 }
 static void set_in_hand(uint32_t pup, uint32_t it)
@@ -263,7 +264,7 @@ static void set_in_hand(uint32_t pup, uint32_t it)
     if (it) link_holder(it, pup);
     vcall(pup, 0x22Cu, it, 0);
 }
-static int ent_destroyed(uint32_t e) { uint32_t v = 0; return e && (!r32(e, &v) || v == 0x1005F6C8u); }   /* v1127C */
+static int ent_destroyed(uint32_t e) { uint32_t v = 0; return e && (!r32(e, &v) || v == GA(1005F6C8)); }   /* v1127C */
 static void receiver_tick(ULONGLONG now)
 {
     const uint32_t pup = ent_destroyed(gf_coop_puppet_entity()) ? 0 : gf_coop_puppet_entity();
@@ -319,7 +320,7 @@ static void receiver_tick(ULONGLONG now)
         for (int k = 0; k < (int)s.n && k < 8; k++) {
             __try { wrf(pup + 0x5D4, s.aim[0]); wrf(pup + 0x5D8, s.aim[1]); wrf(pup + 0x5DC, s.aim[2]); wr32(pup + 0x1818, f1818 | 0x400000u); wr32(it + 0x1EC, 1); }
             __except (EXCEPTION_EXECUTE_HANDLER) { break; }
-            gcall(0x000A4284u, it, 0, 0, 0, 0); st_fired++;
+            gcall(GA(000A4284), it, 0, 0, 0, 0); st_fired++;
             __try { if (rd32(it + 0x1EC) == 0) st_fire_real++; wr32(it + 0x1EC, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { }   /* clip 1 -> 0 = the game's shot ran */
         }
         __try { wr32(pup + 0x1818, (rd32(pup + 0x1818) & ~0x400000u) | (f1818 & 0x400000u)); } __except (EXCEPTION_EXECUTE_HANDLER) { }
@@ -422,9 +423,9 @@ int gf_coop_combat_msg(uint32_t ent, uint32_t msg)
 }
 static int send_damage(uint32_t target, uint32_t attacker, const ev_hit* h)
 {
-    const uint32_t d = (uint32_t)gcall(0x000283D4u, 0x3C, 0, 0, 0, 0);
+    const uint32_t d = (uint32_t)gcall(GA(000283D4), 0x3C, 0, 0, 0, 0);
     if (!acc(d, 0x3C, 1)) return 0;
-    gcall(0x002951CCu, d, 0, 0, 0, 0);
+    gcall(GA(002951CC), d, 0, 0, 0, 0);
     __try {
         wrf(d + 0xC, h->p1[0]); wrf(d + 0x10, h->p1[1]); wrf(d + 0x14, h->p1[2]);
         wrf(d + 0x18, h->p2[0]); wrf(d + 0x1C, h->p2[1]); wrf(d + 0x20, h->p2[2]);
@@ -435,9 +436,9 @@ static int send_damage(uint32_t target, uint32_t attacker, const ev_hit* h)
         if (h->x34 < 0x10000u) wr32(d + 0x34, h->x34);
         if (attacker) { const uint32_t hd = attacker + 0x38u; wr32(d + 4, hd); wr32(d + 8, rd32(hd + 4)); wr32(hd + 4, d + 4); }
     } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
-    const uint32_t q = rd32(rd32(GAME_TOC + 0xD00u)), ty = rd32(GAME_TOC + 0xD04u);
+    const uint32_t q = rd32(rd32(GA(00B4CC60) /* TOC+0xD00 */)), ty = rd32(GA(00B4CC64) /* TOC+0xD04 */);
     const uint64_t a[6] = { q, ty, target + 0x30u, 0, d, 0 };
-    s_applying = 1; gcall_toc(0x00473FD4u, GAME_TOC, a, 6, 0.0); s_applying = 0;
+    s_applying = 1; gcall_toc(GA(00473FD4), GAME_TOC, a, 6, 0.0); s_applying = 0;
     return 1;
 }
 static int s_test_att = 0;   /* self test: 0 = puppet, 1 = local player, 2 = none */
@@ -751,7 +752,7 @@ static void grab_tick(ULONGLONG now)   /* main PPU thread */
         for (int i = 0; i < n; i++) { const uint32_t px = gf_proxy_ent_of(ids[i]); float pp[3];
             if (!px || !pos_of(px, pp) || !pos_of(ents[i], pos[i])) continue;
             uint32_t vt = 0; r32(ents[i], &vt);
-            const float dx = pos[i][0] - me[0], dz = pos[i][2] - me[2], d = dx * dx + dz * dz + (vt == 0x100463A0u ? 1e6f : 0.0f);   /* crew class last */
+            const float dx = pos[i][0] - me[0], dz = pos[i][2] - me[2], d = dx * dx + dz * dz + (vt == GA(100463A0) ? 1e6f : 0.0f);   /* crew class last */
             if (d < bd) { bd = d; best = i; } }
         if (best < 0) { static int said; if (!said++) { printf("[coop-grab] test: no native with a live proxy twin yet (%d host peds)\n", n); fflush(stdout); } return; }
         rnd++; t_round = now;
@@ -843,7 +844,7 @@ static void xr_tick(ULONGLONG now)   /* main PPU thread */
         for (int k = 0; k < (int)q.s.n && k < 8; k++) {
             __try { wrf(pup + 0x5D4, q.s.aim[0]); wrf(pup + 0x5D8, q.s.aim[1]); wrf(pup + 0x5DC, q.s.aim[2]); wr32(pup + 0x1818, f1818 | 0x400000u); wr32(it + 0x1EC, 1); }
             __except (EXCEPTION_EXECUTE_HANDLER) { break; }
-            gcall(0x000A4284u, it, 0, 0, 0, 0); st_x_fired++;
+            gcall(GA(000A4284), it, 0, 0, 0, 0); st_x_fired++;
             __try { wr32(it + 0x1EC, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { }
         }
         __try { wr32(pup + 0x1818, (rd32(pup + 0x1818) & ~0x400000u) | (f1818 & 0x400000u)); } __except (EXCEPTION_EXECUTE_HANDLER) { }

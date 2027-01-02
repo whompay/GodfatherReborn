@@ -18,6 +18,7 @@
  *   marker type (0x38): name, texture name, texture handle, uv[4], edge, size, max distance, flags, RGBA, 2 variants.
  * Env: GF_GPS=0 off; GF_GPS_KEY=<letter> the keyboard key (default G). Log tag [gps]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -34,14 +35,14 @@ extern volatile int g_uiov_menu_open;   /* rsx_ui_overlay.c: one of the port's m
 /* read by rsx_ui_overlay.c (gps_build): the "switch GPS target" hint next to the radar while it is refreshed */
 volatile unsigned long long g_gps_hint_t; volatile int g_gps_key = 'G';
 typedef void (*gfn)(ppu_context*);
-#define TOC 0x00B4BF60u
+#define TOC GA(00B4BF60)
 
-#define FN_GET_PLAYER  0x000AC950u
-#define FN_MARKER_ADD  0x000AA4D8u
-#define FN_MARKER_DEL  0x000AA530u
-#define FN_TYPE_LOOKUP 0x000114ECu
-#define FN_NEW         0x00027E0Cu
-#define PAD_MGR_PTR    0x10180F5Cu
+#define FN_GET_PLAYER  GA(000AC950)
+#define FN_MARKER_ADD  GA(000AA4D8)
+#define FN_MARKER_DEL  GA(000AA530)
+#define FN_TYPE_LOOKUP GA(000114EC)
+#define FN_NEW         GA(00027E0C)
+#define PAD_MGR_PTR    GA(10180F5C)
 
 #define MAXDOTS 120
 #define NSLOT   200

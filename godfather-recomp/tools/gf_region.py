@@ -1,0 +1,709 @@
+#!/usr/bin/env python3
+"""Other releases of The Godfather: The Don's Edition (installer pipeline helper).
+
+The port is written against the European release (BLES00043 v1.01): the hand patches to the lifted code, the hook
+files (GA(...) addresses), the launch settings and the toolkit's title-specific code all use its addresses. Another
+release is the same program compiled again; installer/regions/<TITLE_ID>.map.json (made by gf_region_map.py from
+the two executables; addresses only) maps every EU address to that release's. This script carries the port over
+on the player's machine, from the player's own EBOOT.elf:
+
+  gf_region.py detect <EBOOT.elf> <regions dir>
+      Print the release ("BLES00043", or the TITLE_ID of the map whose executable this is).
+
+  gf_region.py header <EBOOT.elf> <regions dir> <port dir>
+      Write <port>/gf_region_addrs.h (GA_xxxxxxxx for every GA(xxxxxxxx) the port's sources use) and
+      <port>/gf_region_runs.inc (the map as a C table, for addresses only known at run time: launch settings and
+      the toolkit's title-specific code). For the European release both say "no translation".
+
+  gf_region.py patches <EBOOT.elf> <regions dir> <EU patch dir> <generated dir> <out dir>
+      Carry installer/patches (made against the EU lifted code) over to this release's lifted code in <generated
+      dir> and write the translated patch set to <out dir>, in the same format. Every hunk is placed by the code
+      addresses it mentions (labels, return addresses, function names), its context is checked line by line
+      against this release's code, and its added lines get this release's addresses. A hunk that cannot be
+      placed exactly stops the install with the reason.
+
+  gf_region.py spu-names <EBOOT.elf> <regions dir> <spu-images dir>
+      ps3recomp's extract_spu_images.py names each embedded SPU program after its file offset in EBOOT.elf. The
+      programs are identical in every release but sit elsewhere in the file; rename them to the EU names the port's
+      SPU lifts and patches use.
+
+  gf_region.py jt <EBOOT.elf> <regions dir> <JT_EXTRA value>
+      Translate a ppu_lifter JT_EXTRA value ("bctr:base:count[,...]").
+
+  gf_region.py run <EBOOT.elf> <regions dir> --env NAME[,NAME] -- <command ...>
+      Run a command with the named environment variables' EU addresses translated (JT_EXTRA).
+"""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gf_region_map  # noqa: E402
+
+EU_ID = "BLES00043"
+EU_SHA256 = "0edb8c7b5742e111a4d73e854f53098f0e90426823f082a4cec230815418b1af"
+
+
+# ------------------------------------------------------------------------------------------- region
+
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+class Region:
+    """The release of an EBOOT.elf and its address map (None for the EU release)."""
+
+    def __init__(self, elf, regions_dir):
+        self.sha = sha256_file(elf)
+        self.map = None
+        self.title_id = EU_ID
+        if self.sha == EU_SHA256:
+            return
+        for n in sorted(os.listdir(regions_dir)) if os.path.isdir(regions_dir) else []:
+            if n.endswith(".map.json"):
+                p = os.path.join(regions_dir, n)
+                with open(p, encoding="utf-8") as f:
+                    to = json.load(f)["to"]
+                if to["eboot_sha256"] == self.sha:
+                    self.map = Map(p)
+                    self.title_id = to["title_id"]
+                    return
+        sys.exit("gf_region: EBOOT.elf (sha256 %s) is neither the European executable nor one in %s"
+                 % (self.sha, regions_dir))
+
+    @property
+    def is_eu(self):
+        return self.map is None
+
+    def ea(self, a):
+        return a if self.map is None else self.map.addr(a)
+
+
+class Map(gf_region_map.Map):
+    def __init__(self, path):
+        super().__init__(path)
+        self.toc = {int(a, 16): int(b, 16) for a, b in self.m.get("toc", [])}
+        self.file_delta = self.m.get("file_delta_spu")
+
+    def addr(self, a):
+        if a in self.toc:
+            return self.toc[a]
+        return super().addr(a)
+
+
+# ------------------------------------------------------------------------------------------- GA()
+
+GA_USE = re.compile(r"\bGA\(\s*([0-9A-Fa-f]{8})\s*\)")
+
+
+def port_sources(port):
+    for n in sorted(os.listdir(port)):
+        if n.endswith((".c", ".cpp", ".h")) and n not in ("gf_region_addrs.h",):
+            yield os.path.join(port, n)
+
+
+def cmd_header(elf, regions, port):
+    r = Region(elf, regions)
+    used = {}
+    for p in port_sources(port):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            for m in GA_USE.finditer(f.read()):
+                used.setdefault(int(m.group(1), 16), os.path.basename(p))
+    lines = ["/* Generated by tools/gf_region.py for %s (EBOOT.elf sha256 %s). Do not edit. */" % (r.title_id, r.sha),
+             "#pragma once", '#define GF_REGION_ID "%s"' % r.title_id]
+    bad = []
+    if not r.is_eu:
+        lines.append("#define GF_REGION_MAPPED 1")
+        for a in sorted(used):
+            b = r.ea(a)
+            if b is None:
+                bad.append("%08X (%s)%s" % (a, used[a], ", in a function this release changed" if r.map.in_changed(a) else ""))
+                continue
+            lines.append("#define GA_%08X 0x%08Xu" % (a, b))
+    write_if_changed(os.path.join(port, "gf_region_addrs.h"), "\n".join(lines) + "\n")
+    runs = ["/* Generated by tools/gf_region.py for %s. {EU start, EU end, delta}; empty = no translation. */" % r.title_id]
+    if not r.is_eu:
+        rows = sorted([(a, a + 1, b - a) for a, b in r.map.toc.items()]) + \
+            [tuple(x) for x in r.map.code.r] + [tuple(x) for x in r.map.data.r]
+        # toc entries are single addresses that must win over the data runs: put them first and look up in order
+        runs.append("#define GF_REGION_TOC_N %d" % len(r.map.toc))
+        runs += ["{ 0x%08Xu, 0x%08Xu, %d }," % x for x in rows]
+    else:
+        runs.append("#define GF_REGION_TOC_N 0")
+    write_if_changed(os.path.join(port, "gf_region_runs.inc"), "\n".join(runs) + "\n")
+    print("%s: %d game address(es) used by the port's sources%s" % (r.title_id, len(used), "" if r.is_eu else " translated"))
+    if bad:
+        sys.exit("gf_region: no %s counterpart for %d address(es) the port uses:\n  %s"
+                 % (r.title_id, len(bad), "\n  ".join(bad)))
+
+
+def write_if_changed(path, text):
+    try:
+        with open(path, encoding="utf-8", newline="") as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
+# ------------------------------------------------------------------------------------------- patches
+
+# EU game addresses in lifted code and in the port's added lines: 0x00xxxxxx / 0x10xxxxxx (8 digits, any case,
+# optional u/U), loc_xxxxxxxx labels, func_xxxxxxxx functions (and their gf_hot_ helpers' names are left alone).
+TOK = re.compile(r"(?<![0-9A-Za-z_])(0[xX]|loc_|func_)((?:00|10)[0-9A-Fa-f]{6})(?=(?:[uU]?[lL]{0,2})(?![0-9A-Za-z_]))")
+HEX = re.compile(r"0[xX][0-9A-Fa-f]+|(?<=loc_)[0-9A-Fa-f]{8}|(?<=func_)[0-9A-Fa-f]{8}")
+
+
+def split_keep(d):
+    out, i = [], 0
+    while i < len(d):
+        j = d.find(b"\n", i)
+        if j < 0:
+            out.append(d[i:])
+            break
+        out.append(d[i:j + 1])
+        i = j + 1
+    return out
+
+
+def strip_eol(l):
+    return l[:-2] if l.endswith(b"\r\n") else l[:-1] if l.endswith(b"\n") else l
+
+
+class Translator:
+    """EU addresses in lifted-code lines -> this release's. Only the map decides what is an address: a value in a
+    code or data run is translated; a value inside the executable's code range that has no counterpart (an
+    instruction of a function this release changed) is an error; anything else is left alone."""
+
+    def __init__(self, region):
+        self.r = region
+        self.missing = []
+        self.used = {}
+
+    def tr(self, s):
+        def rep(m):
+            v = int(m.group(2), 16)
+            if m.group(1) in ("0x", "0X") and not v & 0xFFFF:
+                return m.group(0)       # a 64 KB page base, i.e. a range test such as (lr & 0xFFFF0000) == 0x00330000
+            r = self.r.ea(v)
+            if r is None:
+                if m.group(1) in ("loc_", "func_") or 0x10200 <= v < 0xAC0000:
+                    self.missing.append(m.group(0))
+                return m.group(0)
+            self.used[m.group(0)] = r
+            digits = m.group(2)
+            return m.group(1) + ("%08X" % r if digits.upper() == digits else "%08x" % r)
+        return TOK.sub(rep, s)
+
+
+def norm(s):
+    return HEX.sub("#", s)
+
+
+def parse_patch(data):
+    """-> (eol_mode, [(old_start, old_count, new_start, new_count, [(tag, line_without_eol)])])"""
+    eol = "lf" if data.startswith(b"# eol lf\n") else "crlf" if data.startswith(b"# eol crlf\n") else None
+    raw = split_keep(data)
+    hunks, k = [], 0
+    while k < len(raw):
+        l = raw[k]
+        k += 1
+        if l.startswith((b"--- ", b"+++ ", b"# ")):
+            continue
+        if l.startswith(b"@@ "):
+            p = l.decode("latin-1").split()
+
+            def rng(s):
+                a, _, b = s.partition(",")
+                return int(a), (int(b) if b else 1)
+            os_, oc = rng(p[1][1:])
+            ns, nc = rng(p[2][1:])
+            lines, so, sn = [], 0, 0
+            while (so < oc or sn < nc) and k < len(raw):
+                l = raw[k]
+                k += 1
+                tag, body = l[:1], strip_eol(l[1:])
+                nonl = k < len(raw) and raw[k].startswith(b"\\ No newline")
+                if nonl:
+                    k += 1
+                if tag == b" ":
+                    so += 1
+                    sn += 1
+                elif tag == b"-":
+                    so += 1
+                elif tag == b"+":
+                    sn += 1
+                else:
+                    raise ValueError("bad line in hunk at -%d" % os_)
+                lines.append((tag.decode(), body))
+            hunks.append((os_, oc, ns, nc, lines))
+            continue
+        if l.strip():
+            raise ValueError("unexpected line in patch: %r" % l[:80])
+    return eol, hunks
+
+
+class PlaceError(Exception):
+    pass
+
+
+ANCHOR_TOK = re.compile(r"loc_[0-9A-F]{8}|func_[0-9A-F]{8}(?:_orig)?|ctx->lr = 0x[0-9A-F]{8}|case 0x[0-9A-F]{8}")
+
+
+class Unit:
+    """One generated file of this release: its lines and an index of the code addresses on them."""
+
+    def __init__(self, path):
+        with open(path, "rb") as f:
+            self.raw = f.read()
+        self.lines = split_keep(self.raw)
+        self.text = [strip_eol(l).decode("utf-8", "surrogateescape") for l in self.lines]
+        self.idx = {}
+        for i, l in enumerate(self.text):
+            if "loc_" in l or "func_" in l or "ctx->lr" in l or "case 0x" in l:
+                for t in ANCHOR_TOK.findall(l):
+                    self.idx.setdefault(t, []).append(i)
+        self.normd = None
+
+    def norm_index(self):
+        if self.normd is None:
+            self.normd = {}
+            for i, l in enumerate(self.text):
+                self.normd.setdefault(norm(l), []).append(i)
+        return self.normd
+
+
+def hunk_old(tr, hl):
+    old = [(t, b.decode("utf-8", "surrogateescape")) for t, b in hl if t in " -"]
+    return old, [tr.tr(b) for _, b in old]
+
+
+def is_eof_append(hl):
+    """A hunk at the end of the file: make_patch keeps 3 lines of context, so fewer after the last change means
+    the file ended there. Only pure additions are carried over this way."""
+    tags = [t for t, _ in hl]
+    if not tags or "-" in tags or "+" not in tags:
+        return False
+    last = max(i for i, t in enumerate(tags) if t != " ")
+    return len(tags) - 1 - last < 3
+
+
+def check_at(u, old_t, st):
+    if st < 0 or st + len(old_t) > len(u.text):
+        return None
+    us = u.text[st:st + len(old_t)]
+    if all(norm(a) == norm(b) for a, b in zip(old_t, us)):
+        return sum(1 for a, b in zip(old_t, us) if a == b), st, us
+    return None
+
+
+def choose(good, what):
+    if not good:
+        raise PlaceError("its context is not in this release's code (%s)" % what)
+    best = max(good)
+    if sum(1 for g in good if g[0] == best[0]) > 1:
+        raise PlaceError("its context matches %d places (%s)" % (len(good), what))
+    return best
+
+
+def place_anchored(tr, u, hunk):
+    os_, oc, ns, nc, hl = hunk
+    old, old_t = hunk_old(tr, hl)
+    cands = set()
+    for i, s in enumerate(old_t):
+        for t in ANCHOR_TOK.findall(s):
+            for pos in u.idx.get(t, ()):
+                cands.add(pos - i)
+    if not cands:
+        return None
+    good = [g for g in (check_at(u, old_t, st) for st in sorted(cands)) if g]
+    return finish(tr, choose(good, "EU -%d,%d" % (os_, oc)), old, hl)
+
+
+def place_window(tr, u, hunk, lo, hi, expect=None):
+    """Place a hunk without an address by its context between lo and hi. `expect` (lo, hi) narrows that to the
+    lines its placed neighbours' EU -> this release line offsets predict."""
+    os_, oc, ns, nc, hl = hunk
+    old, old_t = hunk_old(tr, hl)
+    good = []
+    for pos in u.norm_index().get(norm(old_t[0]), ()):
+        if lo <= pos and pos + len(old_t) <= hi:
+            g = check_at(u, old_t, pos)
+            if g:
+                good.append(g)
+    if len(good) > 1 and expect:
+        near = [g for g in good if expect[0] <= g[1] <= expect[1]]
+        if near:
+            good = near
+    return finish(tr, choose(good, "EU -%d,%d, between lines %d and %d" % (os_, oc, lo + 1, hi)), old, hl)
+
+
+def place_eof(tr, u, hunk):
+    os_, oc, ns, nc, hl = hunk
+    n_old = sum(1 for t, _ in hl if t == " ")
+    st = len(u.text) - n_old
+    us = u.text[st:]
+    new, k = [], 0
+    for t, b in hl:
+        if t == " ":
+            new.append(us[k])
+            k += 1
+        else:
+            new.append(tr.tr(b.decode("utf-8", "surrogateescape")))
+    return st, us, new
+
+
+def finish(tr, best, old, hl):
+    """New lines: context lines are this release's own; added lines are translated, except where an added line is
+    an unchanged copy of a removed one (then this release's text of that line)."""
+    exact, st, us = best
+    removed_eu = {}
+    for k, (t, b) in enumerate(old):
+        if t == "-":
+            removed_eu.setdefault(b, us[k])
+    new, k = [], 0
+    for t, b in hl:
+        s = b.decode("utf-8", "surrogateescape")
+        if t == " ":
+            new.append(us[k])
+            k += 1
+        elif t == "-":
+            k += 1
+        else:
+            new.append(removed_eu.get(s, tr.tr(s)))
+    return st, us, new
+
+
+def cmd_patches(elf, regions, installer_dir, gen_dir, out_base):
+    """Write <out_base>/<first 16 hex of sha256(installer/generated.lock)>/{generated.lock, patches/}: the port's
+    patch set for this release, against what the pipeline just generated. The installer applies that set instead
+    of installer/ when it exists for the current installer/generated.lock (so a changed patch set never meets a
+    stale translation). For the European release the folder is removed."""
+    import shutil
+    r = Region(elf, regions)
+    if r.is_eu:
+        if os.path.isdir(out_base):
+            shutil.rmtree(out_base)
+        print("European release: the port's patches apply as they are")
+        return
+    eu_lock = os.path.join(installer_dir, "generated.lock")
+    out_dir = os.path.join(out_base, sha256_file(eu_lock)[:16])
+    if os.path.isdir(out_base):
+        shutil.rmtree(out_base)
+    out_patches = os.path.join(out_dir, "patches")
+    eu_patches = os.path.join(installer_dir, "patches")
+    tr = Translator(r)
+    jobs = []           # (patch rel path, eol, hunks)
+    copied = {}         # rel -> patch bytes (applies unchanged)
+    for root, _, files in os.walk(eu_patches):
+        for n in files:
+            if n.endswith(".patch"):
+                p = os.path.join(root, n)
+                rel = os.path.relpath(p, eu_patches)[:-len(".patch")].replace(os.sep, "/")
+                with open(p, "rb") as f:
+                    data = f.read()
+                if not rel.startswith("godfather-recomp/recompiled/"):
+                    # SPU code is identical in every release (same programs, same local-store addresses)
+                    copied[rel] = data
+                    continue
+                eol, hunks = parse_patch(data)
+                jobs.append((rel, eol, hunks))
+    jobs.sort()
+    units = {}
+
+    def unit(rel):
+        if rel not in units:
+            units[rel] = Unit(os.path.join(gen_dir, rel))
+        return units[rel]
+    rdir = os.path.join(gen_dir, "godfather-recomp", "recompiled")
+    lifted = ["godfather-recomp/recompiled/" + n for n in sorted(os.listdir(rdir))
+              if n.startswith("ppu_recomp_") and n.endswith(".cpp")] if os.path.isdir(rdir) else []
+
+    # pass 1: hunks whose context names a code address (label, return address, function, case) are placed by
+    # it, in their own unit or -- when the unit boundaries moved -- a neighbouring one
+    placed = {}         # (rel, hunk index) -> (target, start, us_old, new)
+    failed = {}
+    for rel, eol, hunks in jobs:
+        for k, h in enumerate(hunks):
+            if is_eof_append(h[4]):
+                continue
+            tries = [rel] + ([t for t in lifted if t != rel] if rel in lifted else [])
+            err = None
+            for t in tries:
+                if not os.path.isfile(os.path.join(gen_dir, t)):
+                    continue
+                try:
+                    res = place_anchored(tr, unit(t), h)
+                except PlaceError as e:
+                    err = err or e
+                    continue
+                if res:
+                    placed[(rel, k)] = (t,) + res
+                    break
+            else:
+                if err:
+                    failed[(rel, k)] = err
+    # pass 2: the rest go between their placed neighbours (same EU file, same target unit); end-of-file appends go
+    # to the end of the same unit
+    for rel, eol, hunks in jobs:
+        for k, h in enumerate(hunks):
+            if (rel, k) in placed or (rel, k) in failed or is_eof_append(h[4]):
+                continue
+            try:
+                pk = next((j for j in range(k - 1, -1, -1) if (rel, j) in placed), None)
+                nk = next((j for j in range(k + 1, len(hunks)) if (rel, j) in placed), None)
+                prev = placed[(rel, pk)] if pk is not None else None
+                nxt = placed[(rel, nk)] if nk is not None else None
+                target = (prev or nxt or (rel,))[0]
+                u = unit(target)
+                lo = prev[1] + len(prev[2]) if prev and prev[0] == target else 0
+                hi = nxt[1] if nxt and nxt[0] == target else len(u.text)
+                offs = [placed[(rel, j)][1] - (hunks[j][0] - 1) for j in (pk, nk)
+                        if j is not None and placed[(rel, j)][0] == target]
+                expect = (h[0] - 1 + min(offs) - 200, h[0] - 1 + max(offs) + 200) if offs else None
+                placed[(rel, k)] = (target,) + place_window(tr, u, h, lo, hi, expect)
+            except PlaceError as e:
+                failed[(rel, k)] = e
+    # end-of-file appends: to the end of the unit that holds the function they wrap (its renamed func_X_orig is
+    # static), else of the same unit
+    defs = {}
+    for (rel, k), (t, st, us_old, new) in placed.items():
+        for l in new:
+            m = re.match(r"\s*(?:static\s+)?void (func_[0-9A-F]{8}_orig)\(ppu_context\* ctx\)\s*\{", l)
+            if m:
+                defs[m.group(1)] = t
+    for rel, eol, hunks in jobs:
+        for k, h in enumerate(hunks):
+            if (rel, k) in placed or (rel, k) in failed or not is_eof_append(h[4]):
+                continue
+            added = " ".join(tr.tr(b.decode("utf-8", "surrogateescape")) for t, b in h[4] if t == "+")
+            wraps = {defs[n] for n in re.findall(r"func_[0-9A-F]{8}_orig", added) if n in defs}
+            if len(wraps) > 1:
+                failed[(rel, k)] = PlaceError("it wraps functions that ended up in different units")
+                continue
+            target = wraps.pop() if wraps else rel
+            if any(t == target and st + len(us_old) >= len(unit(target).text) for (t, st, us_old, _) in placed.values()):
+                failed[(rel, k)] = PlaceError("another hunk already ends %s" % target)
+                continue
+            placed[(rel, k)] = (target,) + place_eof(tr, unit(target), h)
+    errors = ["%s hunk -%d,%d: %s" % (rel, dict((j[0], j[2]) for j in jobs)[rel][k][0],
+                                       dict((j[0], j[2]) for j in jobs)[rel][k][1], e)
+              for (rel, k), e in sorted(failed.items())]
+    if tr.missing:
+        errors.append("added lines use EU addresses with no %s counterpart: %s"
+                      % (r.title_id, ", ".join(sorted(set(tr.missing)))))
+    if errors:
+        sys.exit("gf_region: the port's patches cannot be carried over to %s:\n  %s"
+                 % (r.title_id, "\n  ".join(errors)))
+    by_target = {}
+    eol_of = {rel: eol for rel, eol, _ in jobs}
+    for (rel, k), (t, st, us_old, new) in placed.items():
+        by_target.setdefault(t, []).append((st, us_old, new, eol_of[rel], "%s hunk %d" % (rel, k)))
+    placed = by_target
+    # one patch per target file, hunks in order, in the format installer/src/diff.rs applies
+    texts = dict(copied)
+    n_h = 0
+    for rel, hs in sorted(placed.items()):
+        hs.sort(key=lambda x: x[0])
+        eols = {h[3] for h in hs}
+        if len(eols) > 1:
+            sys.exit("gf_region: %s gets hunks made for different line endings" % rel)
+        eol = eols.pop()
+        nl = "\n" if eol == "lf" else "\r\n" if eol == "crlf" else None
+        raw = unit(rel).raw
+        if nl is None:   # the patch keeps the file's own line endings
+            nl = "\r\n" if raw.count(b"\r\n") * 2 > raw.count(b"\n") else "\n"
+        out = [] if eol is None else ["# eol %s\n" % eol]
+        out += ["--- a/%s\n" % rel, "+++ b/%s\n" % rel]
+        shift, prev_end = 0, -1
+        for st, us_old, new, _, origin in hs:
+            if st < prev_end:
+                sys.exit("gf_region: two hunks overlap in %s (%s)" % (rel, origin))
+            prev_end = st + len(us_old)
+            o_start = st + 1 if us_old else st
+            n_start = st + shift + (1 if new else 0)
+            out.append("@@ -%d,%d +%d,%d @@\n" % (o_start, len(us_old), n_start, len(new)))
+            out.extend(_hunk_lines(us_old, new, nl))
+            shift += len(new) - len(us_old)
+            n_h += 1
+        texts[rel] = "".join(out).encode("utf-8", "surrogateescape")
+
+    # the lock: this release's generated files as the pipeline made them here, and as the patches leave them.
+    # Files other than the lifted PPU code are the same for every release: their EU entries stand.
+    entries = []
+    with open(eu_lock, encoding="utf-8") as f:
+        eu_entries = [l.split(" ", 3) for l in f.read().splitlines() if l.startswith("file ")]
+    for _, base, fin, path in eu_entries:
+        if not path.startswith("godfather-recomp/recompiled/"):
+            entries.append((base, fin, path))
+    for rel in sorted(set(lifted) | {"godfather-recomp/recompiled/ppu_recomp.h"}):
+        p = os.path.join(gen_dir, rel)
+        if not os.path.isfile(p):
+            continue
+        with open(p, "rb") as f:
+            cur = f.read()
+        base = hashlib.sha256(cur).hexdigest()
+        fin = base
+        if rel in texts:
+            try:
+                fin = hashlib.sha256(apply_patch(cur, texts[rel])).hexdigest()
+            except ValueError as e:
+                sys.exit("gf_region: the carried-over patch does not apply to %s: %s" % (rel, e))
+        entries.append((base, fin, rel))
+    for rel, data in texts.items():
+        q = os.path.join(out_patches, rel + ".patch")
+        os.makedirs(os.path.dirname(q), exist_ok=True)
+        with open(q, "wb") as f:
+            f.write(data)
+    lines = ["# Written by tools/gf_region.py for %s from installer/generated.lock %s. Do not edit."
+             % (r.title_id, sha256_file(eu_lock)),
+             "# file <hash the pipeline produces> <hash after the port's patches> <path>",
+             "eboot %s" % r.sha] + ["file %s %s %s" % e for e in sorted(entries, key=lambda e: e[2])]
+    with open(os.path.join(out_dir, "generated.lock"), "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + "\n")
+    print("%s: %d hunk(s) of the port's patches carried over to %d file(s) -> %s"
+          % (r.title_id, n_h, len(placed), out_dir))
+
+
+def apply_patch(old, patch):
+    """installer/src/diff.rs apply_patch, line for line (strict: exact line numbers and context)."""
+    if patch.startswith(b"# eol lf\n"):
+        old = old.replace(b"\r\n", b"\n")
+    elif patch.startswith(b"# eol crlf\n"):
+        old = old.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+    src = split_keep(old)
+    raw = split_keep(patch)
+    out, cur, k = [], 0, 0
+    while k < len(raw):
+        l = raw[k]
+        k += 1
+        if l.startswith((b"--- ", b"+++ ", b"# ")) or not l.strip():
+            continue
+        if not l.startswith(b"@@ "):
+            raise ValueError("unexpected line in patch")
+        p = l.decode("latin-1").split()
+        os_, _, oc = p[1][1:].partition(",")
+        _, _, nc = p[2][1:].partition(",")
+        os_, oc, nc = int(os_), int(oc or 1), int(nc or 1)
+        at = os_ if oc == 0 else os_ - 1
+        if at < cur or at > len(src):
+            raise ValueError("hunk at line %d is out of order or past the end" % os_)
+        out += src[cur:at]
+        cur = at
+        so = sn = 0
+        while (so < oc or sn < nc) and k < len(raw):
+            l = raw[k]
+            k += 1
+            tag, body = l[:1], l[1:]
+            if k < len(raw) and raw[k].startswith(b"\\ No newline"):
+                k += 1
+                body = body[:-1]
+            if tag in (b" ", b"-"):
+                if cur >= len(src) or src[cur] != body:
+                    raise ValueError("context mismatch at line %d (hunk at %d)" % (cur + 1, os_))
+                if tag == b" ":
+                    out.append(body)
+                    sn += 1
+                so += 1
+                cur += 1
+            elif tag == b"+":
+                out.append(body)
+                sn += 1
+            else:
+                raise ValueError("bad line in hunk at -%d" % os_)
+    out += src[cur:]
+    return b"".join(out)
+
+
+def _hunk_lines(old, new, nl):
+    """Unified-diff body for one placed hunk (minimal diff of old vs new)."""
+    import difflib
+    out = []
+    sm = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            out += [" " + s + nl for s in old[i1:i2]]
+        else:
+            out += ["-" + s + nl for s in old[i1:i2]]
+            out += ["+" + s + nl for s in new[j1:j2]]
+    return out
+
+
+# ------------------------------------------------------------------------------------------- misc
+
+def tr_jt(r, v):
+    out = []
+    for spec in [x for x in v.split(",") if x.strip()]:
+        b, base, n = spec.split(":")
+        nb, nbase = r.ea(int(b, 16)), r.ea(int(base, 16))
+        if nb is None or nbase is None:
+            sys.exit("gf_region: JT_EXTRA %s has no %s counterpart" % (spec, r.title_id))
+        out.append("%X:%X:%s" % (nb, nbase, n))
+    return ",".join(out)
+
+
+ENV_TR = {"JT_EXTRA": tr_jt}
+
+
+def file_delta(r):
+    """Offset of the data the pipeline carves out of EBOOT.elf (SPU programs, local-store code) in this
+    release's file minus the EU one's."""
+    return 0 if r.is_eu else r.map.file_delta
+
+
+def cmd_spu_names(elf, regions, d):
+    r = Region(elf, regions)
+    if r.is_eu:
+        return
+    delta = file_delta(r)
+    with open(elf, "rb") as f:
+        data = f.read()
+    # Only files the extractor just wrote: their offset is where an SPU ELF starts in THIS EBOOT.elf. Files left by
+    # an earlier run already carry EU names (offsets that are not image starts here); the fresh copies replace them.
+    for n in sorted(os.listdir(d)):
+        m = re.match(r"(spu_\d+_at_)([0-9A-Fa-f]{8})(\..*)$", n)
+        if not m:
+            continue
+        off = int(m.group(2), 16)
+        if data[off:off + 4] != b"\x7fELF":
+            continue
+        eu = "%s%08X%s" % (m.group(1), off - delta, m.group(3))
+        if eu != n:
+            os.replace(os.path.join(d, n), os.path.join(d, eu))
+            print("%s -> %s" % (n, eu))
+
+
+def main(a):
+    if len(a) == 3 and a[0] == "detect":
+        print(Region(a[1], a[2]).title_id)
+    elif len(a) == 4 and a[0] == "header":
+        cmd_header(*a[1:])
+    elif len(a) == 6 and a[0] == "patches":
+        cmd_patches(*a[1:])
+    elif len(a) == 4 and a[0] == "spu-names":
+        cmd_spu_names(*a[1:])
+    elif len(a) == 4 and a[0] == "jt":
+        print(tr_jt(Region(a[1], a[2]), a[3]))
+    elif len(a) >= 6 and a[0] == "run" and a[3] == "--env" and a[5] == "--":
+        r = Region(a[1], a[2])
+        env = dict(os.environ)
+        for name in a[4].split(","):
+            if env.get(name) and not r.is_eu:
+                env[name] = ENV_TR[name](r, env[name])
+                print("%s=%s (%s)" % (name, env[name], r.title_id), flush=True)
+        sys.exit(subprocess.call(a[6:], env=env))
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

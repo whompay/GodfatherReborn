@@ -26,6 +26,7 @@
  * be called. Guest calls run on the main thread's own guest stack, 4 KB below its current stack pointer.
  * GF_TRAINER=0 = off. Log [trainer]. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -56,7 +57,7 @@ static void wrmem(uint32_t ea, const void* src, int n) { memcpy(vm_base + ea, sr
 
 static uint32_t player_raw(void)
 {
-    uint32_t a = rd32(0x10181290u); if (!ok(a)) return 0;
+    uint32_t a = rd32(GA(10181290)); if (!ok(a)) return 0;
     a = rd32(a + 4); if (!ok(a)) return 0;
     a = rd32(a); if (!ok(a) || a < 0x17FCu) return 0;
     a -= 0x17FCu; return ok(a) ? a : 0;
@@ -71,7 +72,7 @@ static uint32_t player(void)
 }
 
 /* ------------------------------------------------------------------ guest calls (main PPU thread only) */
-enum { TOC = 0x00B4BF60u };
+enum { TOC = GA(00B4BF60) };
 typedef void (*gfn)(ppu_context*);
 static gfn lookup(uint32_t addr)
 {
@@ -237,7 +238,7 @@ static void m_load(void)
 /* model registry: resource -> GUID, GUID -> loaded? */
 static int mreg_find(uint32_t res, const uint8_t* want, uint8_t* out)
 {
-    const uint32_t tab = rd32(0x101F3670u); if (!ok(tab)) return 0;
+    const uint32_t tab = rd32(GA(101F3670)); if (!ok(tab)) return 0;
     const uint32_t bk = rd32(tab), n = rd32(tab + 4);
     if (!ok(bk) || n == 0 || n > (1u << 20)) return 0;
     long budget = 400000;
@@ -281,8 +282,8 @@ static void ram_scan_word(uint32_t word, scan_cb cb, void* user)
 /* ------------------------------------------------------------------ actions (main thread) */
 static int attrib_known(uint32_t guid_ea)   /* the game's template registry knows this GUID */
 {
-    const uint32_t reg = rd32(0x10181088u); if (!ok(reg)) return 0;
-    return (uint32_t)gcall(0x004AD7F0u, reg, guid_ea, 0, 0, 0) != 0;
+    const uint32_t reg = rd32(GA(10181088)); if (!ok(reg)) return 0;
+    return (uint32_t)gcall(GA(004AD7F0), reg, guid_ea, 0, 0, 0) != 0;
 }
 typedef struct { uint32_t items[256]; int n; } wscan;
 static void wscan_cb(uint32_t ea, void* u)
@@ -295,7 +296,7 @@ static void wscan_cb(uint32_t ea, void* u)
 static void do_scan_weapons(int row)
 {
     static wscan s; s.n = 0;
-    ram_scan_word(0x10043FA0u, wscan_cb, &s);
+    ram_scan_word(GA(10043FA0), wscan_cb, &s);
     if (!s.n) { msg(row, "no weapon items in memory"); return; }
     const uint32_t buf = scratch(); if (!buf) return;
     if (s_guid_off < 0) {   /* find the GUID field once: the first offset whose 16 bytes the registry knows */
@@ -338,14 +339,14 @@ static int give_one(uint32_t pl, int idx)
     const uint32_t buf = scratch(), owner = rd32(pl + 0x18), inv = pl + 0x1A7C;
     if (!buf || !ok(owner)) return 0;
     wrmem(buf, s_w[idx].guid, 16);
-    const uint32_t item = (uint32_t)gcall(0x0029B9F0u, buf, owner, 0, 0, 1);
+    const uint32_t item = (uint32_t)gcall(GA(0029B9F0), buf, owner, 0, 0, 1);
     if (!item || !ok(item)) return 0;
-    gcall(0x000E8EC4u, item, 0, 0, 0, 0);
-    const int added = (int)(uint32_t)gcall(0x000E6CE4u, inv, item, 0, 0, 0);
-    gcall(0x000E8EC4u, item, 1, 0, 0, 0);
+    gcall(GA(000E8EC4), item, 0, 0, 0, 0);
+    const int added = (int)(uint32_t)gcall(GA(000E6CE4), inv, item, 0, 0, 0);
+    gcall(GA(000E8EC4), item, 1, 0, 0, 0);
     if (vm_base[item + 0xD4] == 1) {   /* full ammo, like the fullammo cheat */
-        gcall(0x000A1AE0u, item, rd32(item + 0x1F4), 0, 0, 0);
-        gcall(0x000A1A08u, item, rd32(item + 0x1F0), 0, 0, 0);
+        gcall(GA(000A1AE0), item, rd32(item + 0x1F4), 0, 0, 0);
+        gcall(GA(000A1A08), item, rd32(item + 0x1F0), 0, 0, 0);
         if (s_infammo) wr32(item + 0x1DC, rd32(item + 0x1DC) | 0x20u);
     }
     printf("[trainer] give type 0x%02X -> item 0x%08X added %d\n", s_w[idx].type, item, added); fflush(stdout);
@@ -364,7 +365,7 @@ static void inf_apply(uint32_t pl)
         const uint32_t fl = rd32(it + 0x1DC);
         if (fl & 0x20u) continue;
         wr32(it + 0x1DC, fl | 0x20u);
-        gcall(0x000A1AE0u, it, 1000, 0, 0, 0);
+        gcall(GA(000A1AE0), it, 1000, 0, 0, 0);
         if (s_ninf < 16) s_inf_items[s_ninf++] = it;
     }
 }
@@ -378,10 +379,10 @@ static void inf_remove(uint32_t pl)
 }
 static void money_add(int row, long long add, int set_max)
 {
-    const uint32_t mgr = rd32(0x101D985Cu); if (!ok(mgr)) { msg(row, "no money manager"); return; }
+    const uint32_t mgr = rd32(GA(101D985C)); if (!ok(mgr)) { msg(row, "no money manager"); return; }
     long long cur = (int32_t)rd32(mgr + 0x24), v = set_max ? 9999995 : cur + add;
     if (v > 99999995) v = 99999995; if (v < 0) v = 0;
-    gcall(0x002EB6F8u, mgr, (uint64_t)(int64_t)(int32_t)v, 0, 0, 0);
+    gcall(GA(002EB6F8), mgr, (uint64_t)(int64_t)(int32_t)v, 0, 0, 0);
     msg(row, "$%lld -> $%d", cur, (int32_t)rd32(mgr + 0x24));
 }
 /* models */
@@ -394,11 +395,11 @@ static int model_apply2(uint32_t pl, const uint8_t* model, const uint8_t* skel, 
 {
     if (!mreg_find(0, model, 0)) { msg(row, "that model is not loaded here"); return 0; }
     if (!mreg_find(0, skel, 0)) { msg(row, "that skeleton is not loaded here"); return 0; }
-    if (rd32(pl + 0x1A64) == 2) gcall(0x001BC370u, pl, 1, 0, 0, 0);
+    if (rd32(pl + 0x1A64) == 2) gcall(GA(001BC370), pl, 1, 0, 0, 0);
     if (!s_have_orig) { rdmem(pl + 0x2244, s_orig_father, 32); s_have_orig = 1; }
     wrmem(pl + 0x2244, skel, 16);
     wrmem(pl + 0x2254, model, 16);
-    const int r = (int)(uint32_t)gcall(0x001BC370u, pl, 2, 0, 0, 0);
+    const int r = (int)(uint32_t)gcall(GA(001BC370), pl, 2, 0, 0, 0);
     printf("[trainer] model apply -> %d (mode now %u)\n", r, rd32(pl + 0x1A64)); fflush(stdout);
     return r;
 }
@@ -406,7 +407,7 @@ static int model_apply2(uint32_t pl, const uint8_t* model, const uint8_t* skel, 
 static uint32_t node_type(uint32_t node) { if (!ok(node)) return 0; const uint32_t r = rd32(node + 4); return ok(r) ? rd32(r + 8) : 0; }
 static uint32_t node_of_res(uint32_t res)
 {
-    const uint32_t tab = rd32(0x101F3670u); if (!ok(tab) || !ok(res)) return 0;
+    const uint32_t tab = rd32(GA(101F3670)); if (!ok(tab) || !ok(res)) return 0;
     const uint32_t bk = rd32(tab), n = rd32(tab + 4);
     if (!ok(bk) || n == 0 || n > (1u << 20)) return 0;
     long budget = 400000;
@@ -420,7 +421,7 @@ static int is_skel_type(uint32_t t) { return t == 0x9E3791CFu || t == 0xF3F21004
 static int skel_of_entity(uint32_t ent, uint8_t* out)
 {
     const uint32_t ctl = rd32(ent + 0x64); if (!ok(ctl)) return 0;
-    const uint32_t tab = rd32(0x101F3670u); if (!ok(tab)) return 0;
+    const uint32_t tab = rd32(GA(101F3670)); if (!ok(tab)) return 0;
     const uint32_t bk = rd32(tab), n = rd32(tab + 4);
     if (!ok(bk) || n == 0 || n > (1u << 20)) return 0;
     long budget = 400000;
@@ -444,7 +445,7 @@ static int model_apply(uint32_t pl, const uint8_t* g, int row)   /* mesh only: s
 }
 static void model_reset(uint32_t pl)
 {
-    if (rd32(pl + 0x1A64) == 2) gcall(0x001BC370u, pl, 1, 0, 0, 0);
+    if (rd32(pl + 0x1A64) == 2) gcall(GA(001BC370), pl, 1, 0, 0, 0);
     if (s_have_orig) { wrmem(pl + 0x2244, s_orig_father, 32); s_have_orig = 0; }
 }
 static int vt_known(uint32_t vt) { for (int i = 0; i < s_nvt; i++) if (s_npc_vt[i] == vt) return 1; return 0; }
@@ -489,7 +490,7 @@ static int gstr(uint32_t ea, char* out, int n)
 }
 static void st_build(void)
 {
-    const uint32_t mgr = rd32(0x10180F58u); if (!ok(mgr)) return;
+    const uint32_t mgr = rd32(GA(10180F58)); if (!ok(mgr)) return;
     const uint32_t base = mgr + 0x2264u, nsets = rd32(base + 0x80);
     if (nsets == 0 || nsets > 32) return;
     story_t tmp[80]; int nt = 0, logged = 0;
@@ -535,7 +536,7 @@ static uint32_t* s_snap = 0; static int s_nsnap = 0;
 static int u32cmp(const void* a, const void* b) { const uint32_t x = *(const uint32_t*)a, y = *(const uint32_t*)b; return x < y ? -1 : x > y; }
 static int mreg_walk(uint32_t* out, int cap)   /* all live model nodes; returns count (capped) */
 {
-    const uint32_t tab = rd32(0x101F3670u); if (!ok(tab)) return 0;
+    const uint32_t tab = rd32(GA(101F3670)); if (!ok(tab)) return 0;
     const uint32_t bk = rd32(tab), n = rd32(tab + 4);
     if (!ok(bk) || n == 0 || n > (1u << 20)) return 0;
     int c = 0; long budget = 400000;
@@ -555,10 +556,10 @@ static void become(uint32_t pl, int i)
     if (!s_snap) s_snap = (uint32_t*)malloc(sizeof(uint32_t) * 65536);
     if (!s_snap) return;
     s_nsnap = mreg_walk(s_snap, 65536); qsort(s_snap, (size_t)s_nsnap, 4, u32cmp);
-    const uint32_t mgr = rd32(0x10180F58u), buf = scratch();
+    const uint32_t mgr = rd32(GA(10180F58)), buf = scratch();
     if (!ok(mgr) || !buf) { msg(R_BECOME, "no stream manager"); return; }
     wrmem(buf, e->full, (int)strlen(e->full) + 1);
-    const uint32_t h = (uint32_t)gcallf(0x004B9D80u, mgr, buf, 0, 0, 0, 32768.0);
+    const uint32_t h = (uint32_t)gcallf(GA(004B9D80), mgr, buf, 0, 0, 0, 32768.0);
     printf("[trainer] LoadStream \"%s\" -> handle 0x%08X (%d models before)\n", e->full, h, s_nsnap); fflush(stdout);
     if (!h) { msg(R_BECOME, "the game refused to load it"); return; }
     s_pend = i; s_pend_t0 = GetTickCount64(); s_pend_seen = 0;
@@ -608,7 +609,7 @@ static void tick_impl(void)
     s_have_player = pl != 0;
     LONG rq = InterlockedExchange(&s_req, 0);
     if (!pl) { if (rq) msg(s_msg_row, "not in game"); return; }
-    { const uint32_t mgr = rd32(0x101D985Cu); s_money = ok(mgr) ? (int32_t)rd32(mgr + 0x24) : -1; }
+    { const uint32_t mgr = rd32(GA(101D985C)); s_money = ok(mgr) ? (int32_t)rd32(mgr + 0x24) : -1; }
     s_hp = rdf(pl + 0x14C8); s_hpmax = rdf(pl + 0x14CC);
     { const uint32_t q = rd32(pl + 0x1544);   /* remember the last lock-on target */
       if (ok(q) && q > 0x38u && q - 0x38u != pl && ok(rd32(q - 0x38u + 0xB8))) s_last_tgt = q - 0x38u; }
@@ -624,8 +625,8 @@ static void tick_impl(void)
       if (s_infammo && t - last >= 500) { last = t; inf_apply(pl); } }
 
     if (rq & RQ_INFAMMO) { if (s_infammo) inf_apply(pl); else inf_remove(pl); }
-    if (rq & RQ_HEALTH) { wrf(pl + 0x29B4 + 0x8, 0.0f); gcall(0x001B5D90u, 0, 0, 0, 0, 0); msg(R_HEALTH, "health refilled"); }
-    if (rq & RQ_AMMO)   { wrf(pl + 0x29B4 + 0xC, 0.0f); gcall(0x001B5EDCu, 0, 0, 0, 0, 0); msg(R_AMMO, "ammo refilled"); }
+    if (rq & RQ_HEALTH) { wrf(pl + 0x29B4 + 0x8, 0.0f); gcall(GA(001B5D90), 0, 0, 0, 0, 0); msg(R_HEALTH, "health refilled"); }
+    if (rq & RQ_AMMO)   { wrf(pl + 0x29B4 + 0xC, 0.0f); gcall(GA(001B5EDC), 0, 0, 0, 0, 0); msg(R_AMMO, "ammo refilled"); }
     if (rq & RQ_SCANW)  do_scan_weapons(R_SCANW);
     if (rq & RQ_GIVE) {
         const int i = s_wsel;
@@ -651,7 +652,7 @@ static void tick_impl(void)
     }
     if (rq & RQ_RESETMODEL) { model_reset(pl); s_msel = 0; s_pend = -1; msg(R_RESETM, "back to your own character"); }
     if (rq & (RQ_RAIN_ON | RQ_RAIN_OFF)) {
-        const uint32_t sched = rd32(0x101DB82Cu);
+        const uint32_t sched = rd32(GA(101DB82C));
         if (!ok(sched)) msg(R_RAIN, "weather not ready");
         else if (rq & RQ_RAIN_ON) {
             /* func_00279138(sched) is the scheduler's own "maybe start rain" roll: rain starts when rand() x k beats
@@ -659,11 +660,11 @@ static void tick_impl(void)
              * (the falling rain). A huge +0x88 for that one call makes the roll always win. */
             const uint32_t keep = rd32(sched + 0x88);
             wrf(sched + 0x88, 1.0e9f);
-            gcall(0x00279138u, sched, 0, 0, 0, 0);
+            gcall(GA(00279138), sched, 0, 0, 0, 0);
             wr32(sched + 0x88, keep);
             msg(R_RAIN, "rain starting");
         }
-        else { gcallf(0x002790B0u, sched, 0, 0, 0, 0, RAIN_FADE); msg(R_RAIN, "rain stopping"); }
+        else { gcallf(GA(002790B0), sched, 0, 0, 0, 0, RAIN_FADE); msg(R_RAIN, "rain stopping"); }
     }
 }
 static int s_trainer_on = 0;
@@ -849,7 +850,7 @@ static void hk_state(ppu_context* c)
     const ULONGLONG t0 = s_force_state_t;
     if (t0 && GetTickCount64() - t0 < 50) {
         s_force_state_t = 0;
-        const int real = (int32_t)rd32(0x101EC408u);
+        const int real = (int32_t)rd32(GA(101EC408));
         { static int n = 0; if (n++ < 3) { printf("[pcsettings] v1045H pause menu built (frontend state %d) -> PC SETTINGS entry kept\n", real); fflush(stdout); } }
         if (real == 9) { c->gpr[3] = 16; cc(f_12E0C, c); return; }
     }
@@ -933,14 +934,14 @@ void gf_pcsettings_init(void)
 {
     const char* e = getenv("GF_PCSETTINGS");
     if (e && *e == '0') { printf("[pcsettings] v1045G off (GF_PCSETTINGS=0)\n"); fflush(stdout); return; }
-    o_signed = lookup(0x00395DC0u); o_state = lookup(0x0037F74Cu); o_opensub = lookup(0x003969E0u);
-    f_10EBC = lookup(0x00010EBCu); f_12E0C = lookup(0x00012E0Cu); f_1236C = lookup(0x0001236Cu); f_1132C = lookup(0x0001132Cu);
-    f_12D1C = lookup(0x00012D1Cu); f_12FCC = lookup(0x00012FCCu); f_3965D4 = lookup(0x003965D4u); f_109BC = lookup(0x000109BCu);
+    o_signed = lookup(GA(00395DC0)); o_state = lookup(GA(0037F74C)); o_opensub = lookup(GA(003969E0));
+    f_10EBC = lookup(GA(00010EBC)); f_12E0C = lookup(GA(00012E0C)); f_1236C = lookup(GA(0001236C)); f_1132C = lookup(GA(0001132C));
+    f_12D1C = lookup(GA(00012D1C)); f_12FCC = lookup(GA(00012FCC)); f_3965D4 = lookup(GA(003965D4)); f_109BC = lookup(GA(000109BC));
     if (!o_signed || !o_state || !o_opensub || !f_10EBC || !f_12E0C || !f_1236C || !f_1132C || !f_12D1C || !f_12FCC || !f_3965D4 || !f_109BC) {
         printf("[pcsettings] v1045G: a game function is missing -- pause menu entry off\n"); fflush(stdout); return; }
-    ppu_register_function(0x00395DC0u, hk_signed);
-    ppu_register_function(0x0037F74Cu, hk_state);
-    ppu_register_function(0x003969E0u, hk_opensub);
+    ppu_register_function(GA(00395DC0), hk_signed);
+    ppu_register_function(GA(0037F74C), hk_state);
+    ppu_register_function(GA(003969E0), hk_opensub);
     { HANDLE h = CreateThread(NULL, 256u << 10, lbl_thread, NULL, 0, NULL); if (h) CloseHandle(h); }
     printf("[pcsettings] v1045H ready: PC SETTINGS in the pause menu (above QUIT GAME)\n"); fflush(stdout);
 }
@@ -1034,9 +1035,9 @@ static void hk_setmm(ppu_context* c)
 void gf_mainmenu_init(void)
 {
     if (!qd_enabled()) { printf("[quitmenu] v1058Q off (GF_QUIT_MENU=0)\n"); fflush(stdout); return; }
-    o_setmm = lookup(0x00382948u); f_1315C = lookup(0x0001315Cu);
-    if (!f_1132C) f_1132C = lookup(0x0001132Cu);
+    o_setmm = lookup(GA(00382948)); f_1315C = lookup(GA(0001315C));
+    if (!f_1132C) f_1132C = lookup(GA(0001132C));
     if (!o_setmm || !f_1315C || !f_1132C) { s_qd_on = 0; printf("[quitmenu] v1058Q: a game function is missing -- off\n"); fflush(stdout); return; }
-    ppu_register_function(0x00382948u, hk_setmm);
+    ppu_register_function(GA(00382948), hk_setmm);
     printf("[quitmenu] v1058Q ready: QUIT TO DESKTOP on the main menu\n"); fflush(stdout);
 }

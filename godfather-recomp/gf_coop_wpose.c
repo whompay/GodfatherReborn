@@ -18,6 +18,7 @@
  *   (the proxy falls back to its own animation). Rig mismatch (substituted class) is counted and skipped.
  * Env: GF_COOP_WPOSE=0 off (default ON whenever co-op world sync runs). Log [coop-wpose] every 10 s. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -393,7 +394,7 @@ int gf_wpose_force_eval(uint32_t ent, int a, int b)
 static int wp_fanim(int i, uint32_t now)   /* v1065A: 1 = called func_0046316C(ent, 0, dt) */
 {
     static gfn s_fn; static int s_fn_ok; uint32_t ent = s_sel_ent[i], vt = 0, c4 = 0, fl = 0; float dt;
-    if (!s_fn_ok) { s_fn_ok = 1; for (uint64_t k = 0; k < function_table_count; k++) if ((uint32_t)function_table[k].addr == 0x0046316Cu) { s_fn = function_table[k].func; break; }
+    if (!s_fn_ok) { s_fn_ok = 1; for (uint64_t k = 0; k < function_table_count; k++) if ((uint32_t)function_table[k].addr == GA(0046316C)) { s_fn = function_table[k].func; break; }
         if (!s_fn) { printf("[coop-wpose] v1065A func_0046316C not in the function table -> forced anim update off\n"); fflush(stdout); } }
     if (!s_fn || !g_active_ctx || !ent || !s_sel_vt[i] || !gf_memq_access(vm_base, ent, 0xC8, 0)) { st_fanim_skip++; if (!s_fn || !g_active_ctx) st_fskip_fn++; else st_fskip_mem++; return 0; }
     __try { const uint8_t* q = vm_base + ent;
@@ -408,7 +409,7 @@ static int wp_fanim(int i, uint32_t now)   /* v1065A: 1 = called func_0046316C(e
     {
         ppu_context* cur = g_active_ctx; static ppu_context c;
         memcpy(&c, cur, sizeof c);
-        c.gpr[1] = ((uint32_t)cur->gpr[1] - 0x1000u) & ~0xFull; c.gpr[2] = 0x00B4BF60u;
+        c.gpr[1] = ((uint32_t)cur->gpr[1] - 0x1000u) & ~0xFull; c.gpr[2] = GA(00B4BF60);
         c.gpr[3] = ent; c.gpr[4] = 0; c.gpr[5] = 0; c.fpr[1] = (double)dt; c.lr = 0;
         s_sel_next[i] = 0; s_in_fanim = 1;
         __try {

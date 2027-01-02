@@ -32,6 +32,7 @@
 
 #include "ppu_tls.h"   /* PPU_THREAD_LOCAL, without a second ppu_context */
 #include "ppu_store_observer.h"
+#include "../title_ea.h"   /* title addresses -> the running release */
 #include "ppu_recomp.h"
 #include "ps3emu/milestone.h"   /* ps3_ms / ps3_msf -- boot milestone log */     /* ppu_context, func decls, ppu_recomp_register */
 #include "../memory/vm.h"   /* vm_commit -- sys_mmapper_search_and_map maps for real */
@@ -1816,7 +1817,7 @@ static inline void ppu_rwatch_hit(uint32_t a, int width, void* ra)
         uint32_t fn = ppu_prof_resolve_host(ra);
         /* Godfather GetStick (func_005369E4): key on its CALLER (return address it saved at sp+0xE0) and log the stick
          * index (r31 = r5), the dead zone (f30) and the output pointers (r30 x / r29 y) -- the camera asks for stick 1. */
-        if (fn == 0x005369E4u && g_active_ctx) {
+        if (fn == title_ea(0x005369E4u) && g_active_ctx) {
             const uint32_t sp = (uint32_t)g_active_ctx->gpr[1];
             uint32_t ret = 0; { uint64_t t = 0; memcpy(&t, vm_base + sp + 0xE0, 8); ret = (uint32_t)__builtin_bswap64(t); }
             /* v1044E: key on (caller, stick, x output) -- the wrappers 0x5A1C8 / 0x1B7A4C forward many callers -- and
@@ -4095,6 +4096,7 @@ static int v1038_busy_on(void)
     if (g_v1038_busy_on && !s_logged && InterlockedExchange(&s_logged, 1) == 0) {
         const char* l = getenv("PS3_BUSY_LIMITER_LR");
         if (l && *l) g_v1038_lim_lr = (uint32_t)strtoul(l, 0, 16);
+        g_v1038_lim_lr = title_ea(g_v1038_lim_lr);   /* other releases */
         fprintf(stderr, "[V1038P] [BUSY] main-thread / thread-CPU breakdown every TELEM window ON (limiter lr 0x%08X)\n", g_v1038_lim_lr);
     }
     return g_v1038_busy_on;

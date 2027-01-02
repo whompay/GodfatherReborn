@@ -13,6 +13,20 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include "gf_region.h"
+
+#ifdef GF_REGION_MAPPED
+/* Another release (gf_region.h): everything below is hand-specialised copies of EU-release lifted functions (their
+ * addresses, labels and callees), which would be the wrong code there. GF_HOTFN / GF_HOTFN2 stay off. */
+int gf_hotfn_on = 0;
+int gf_hot_00696704(ppu_context* ctx) { (void)ctx; return 0; }
+int gf_hot_00691358(ppu_context* ctx) { (void)ctx; return 0; }
+int gf_hot_00696784(ppu_context* ctx) { (void)ctx; return 0; }
+int gf_hot_006A9400(ppu_context* ctx) { (void)ctx; return 0; }
+int gf_hot_0070AF14(ppu_context* ctx) { (void)ctx; return 0; }
+int gf_hot_0054665C(ppu_context* ctx) { (void)ctx; return 0; }
+#else
+
 
 extern uint8_t* vm_base;
 extern volatile int g_v243a_sel;
@@ -2038,3 +2052,4 @@ gf_wb:
 #if GF_HOTFN_ISA
 #pragma clang attribute pop
 #endif
+#endif   /* GF_REGION_MAPPED */

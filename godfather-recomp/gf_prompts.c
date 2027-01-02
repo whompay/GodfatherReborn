@@ -17,6 +17,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -394,7 +395,7 @@ static void gpd_snap(void)
     const int k = s_gpd_n;
     /* v1053C: log the player object with each snapshot (player-relative flags, e.g. "in a car" for the car controls) */
     { uint8_t b[4]; uint32_t a = 0;
-      if (gpd_copy(b, 0x10181290u, 4)) a = gfs_be32(b);
+      if (gpd_copy(b, GA(10181290), 4)) a = gfs_be32(b);
       if (a >= 0x10000u && a < 0xF0000000u && gpd_copy(b, a + 4, 4)) a = gfs_be32(b); else a = 0;
       if (a >= 0x10000u && a < 0xF0000000u && gpd_copy(b, a, 4)) a = gfs_be32(b); else a = 0;
       printf("[pausediff] v1053C snapshot %d: player object 0x%08X\n", k + 1, a >= 0x17FCu ? a - 0x17FCu : 0); fflush(stdout); }

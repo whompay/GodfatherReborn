@@ -34,6 +34,7 @@
  *     cap} (8-bit), generated once from lw_*_firstname/lastname when empty. We assign the peer's co-op name into it with the
  *     game's string assign func_0040F008 (source string in guest scratch below the stack). GF_COOP_NAMES=0 off. */
 #include <stdio.h>
+#include "gf_region.h"   /* GA(): EU game addresses -> this release */
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
@@ -52,7 +53,7 @@ typedef void (*gf_coop_event_fn)(uint16_t type, const void* data, int len);
 extern void gf_coop_set_event_handler(gf_coop_event_fn fn);
 extern int gf_coop_send_event(uint16_t type, const void* data, int len);
 
-enum { GAME_TOC = 0x00B4BF60u, EV_APPEARANCE = 0x0110, CHUNK = 900, MAX_BLOB = 256 * 1024 };
+enum { GAME_TOC = GA(00B4BF60), EV_APPEARANCE = 0x0110, CHUNK = 900, MAX_BLOB = 256 * 1024 };
 typedef void (*gfn)(ppu_context*);
 
 static int s_on = 1, s_tail = 0, s_anyface = 1;
@@ -76,7 +77,7 @@ static int rd(uint32_t ea, uint32_t* out)
 static uint32_t player(void)
 {
     uint32_t a;
-    if (!rd(0x10181290u, &a) || !ea_ok(a, 8) || !rd(a + 4, &a) || !ea_ok(a, 4) || !rd(a, &a) || a < 0x17FCu) return 0;
+    if (!rd(GA(10181290), &a) || !ea_ok(a, 8) || !rd(a + 4, &a) || !ea_ok(a, 4) || !rd(a, &a) || a < 0x17FCu) return 0;
     a -= 0x17FCu; return ea_ok(a, 4) ? a : 0;
 }
 static uint32_t fnv(const uint8_t* p, uint32_t n) { uint32_t h = 2166136261u; for (uint32_t i = 0; i < n; i++) { h ^= p[i]; h *= 16777619u; } return h ? h : 1u; }
@@ -118,7 +119,7 @@ static int vcall(uint32_t obj, uint32_t slot, uint64_t a1)
 static int local_face(uint32_t* model, uint32_t* blob, uint32_t* size)
 {
     uint32_t P, F;
-    if (!rd(0x10181060u, &P) || !ea_ok(P, 0x40) || !rd(P + 0x1C, &F) || !ea_ok(F, 12)) return 0;
+    if (!rd(GA(10181060), &P) || !ea_ok(P, 0x40) || !rd(P + 0x1C, &F) || !ea_ok(F, 12)) return 0;
     if (!rd(F, model) || !rd(F + 4, blob) || !rd(F + 8, size)) return 0;
     return 1;
 }
@@ -153,8 +154,8 @@ static int apply_look(uint32_t ent, uint32_t model)
     rd(ent, &vt); rd(vt + 0x108, &vt108);
     printf("[coop-look] v1059L giving puppet %08X (vtable %08X, vt+108 OPD %08X) the MobFace model %08X, skeleton GUID player+2234\n", ent, vt, vt108, model); fflush(stdout);
     if (!vcall(ent, 0x108, model)) return 0;                                     /* SetModel (func_00464818 on characters) */
-    if (!gcall_toc(0x00461E30u, GAME_TOC, ent, 0, 0, NULL)) return 0;           /* drop the old anim/skeleton binding */
-    if (!gcall_toc(0x00463660u, GAME_TOC, ent, pl + 0x2234u, 0, NULL)) return 0; /* skeleton from the player's GUID + new anim controller */
+    if (!gcall_toc(GA(00461E30), GAME_TOC, ent, 0, 0, NULL)) return 0;           /* drop the old anim/skeleton binding */
+    if (!gcall_toc(GA(00463660), GAME_TOC, ent, pl + 0x2234u, 0, NULL)) return 0; /* skeleton from the player's GUID + new anim controller */
     if (s_tail) {
         uint32_t m = 0;
         if (rd(ent + 0x64, &m) && ea_ok(m, 4)) { vcall(m, 0x34, 0); }
@@ -183,7 +184,7 @@ static void send_tick(void)
 /* ================================================================ v1119A partner's own face + names */
 static void wr32(uint32_t ea, uint32_t v) { uint8_t* p = vm_base + ea; p[0] = (uint8_t)(v >> 24); p[1] = (uint8_t)(v >> 16); p[2] = (uint8_t)(v >> 8); p[3] = (uint8_t)v; }
 static uint32_t rd32s(uint32_t ea) { uint32_t v = 0; return rd(ea, &v) ? v : 0; }
-enum { FB_EGLOB = 0x10180F88u, FB_CGLOB = 0x10180F8Cu, FB_PGLOB = 0x10181060u, FB_ALLOC = 0x101EC778u, FB_ARG5 = 0x10012630u, FB_EVT = 0x10108DC8u };
+enum { FB_EGLOB = GA(10180F88), FB_CGLOB = GA(10180F8C), FB_PGLOB = GA(10181060), FB_ALLOC = GA(101EC778), FB_ARG5 = GA(10012630), FB_EVT = GA(10108DC8) };
 static int s_own = -1, s_testface = 0, s_names = -1;
 static int s_fb_st; static uint32_t s_fb_E, s_fb_buf, s_fb_bufsz, s_fb_hash, s_fb_model, s_fb_face; static int s_fb_frames, s_fb_fails; static ULONGLONG s_fb_ts;
 static uint8_t* s_fb_blob; static uint32_t s_fb_size;   /* host copy of the blob to build */
@@ -207,22 +208,22 @@ static int g4(uint32_t addr, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3)
  * Our own face fills it -> v1119A's second bake ran out (alloc returned 0) and RW wrote through null pointers = the q71 world
  * corruption. Fix: the partner gets its OWN 2 MB bump heap H2; the current-heap slot points at H2 only around our bake / release
  * calls (both slots saved and restored; the H2 ctor writes them too). */
-enum { FB_HSLOT = 0x1028B6B4u, FB_HSLOT2 = 0x1028B6B0u, FB_HVT = 0x10113938u, FB_HSIZE = 0x1E8480u, LIB_TOC = 0x00B5BF60u };
+enum { FB_HSLOT = GA(1028B6B4), FB_HSLOT2 = GA(1028B6B0), FB_HVT = GA(10113938), FB_HSIZE = 0x1E8480u, LIB_TOC = GA(00B5BF60) };
 static uint32_t s_h2, s_p2;   /* v1119L-4: P2 = a copy of the holder P with +0x14 = H2 */
 static int h2_ensure(void)
 {
     if (s_h2) return 1;
-    uint64_t m = 0; if (!g(0x000283D4u, 0x40, 0, 0, &m) || !ea_ok((uint32_t)m, 0x40)) { FBLOG("[coop-look] v1119L new(H2) failed\n"); return 0; }
+    uint64_t m = 0; if (!g(GA(000283D4), 0x40, 0, 0, &m) || !ea_ok((uint32_t)m, 0x40)) { FBLOG("[coop-look] v1119L new(H2) failed\n"); return 0; }
     memset(vm_base + (uint32_t)m, 0, 0x40);
     const uint32_t a = rd32s(FB_HSLOT), b = rd32s(FB_HSLOT2);
-    const int ok = gcall_toc(0x008A6128u, LIB_TOC, (uint32_t)m, FB_HSIZE, 4, NULL);
+    const int ok = gcall_toc(GA(008A6128), LIB_TOC, (uint32_t)m, FB_HSIZE, 4, NULL);
     wr32(FB_HSLOT, a); wr32(FB_HSLOT2, b);
     const uint32_t base = rd32s((uint32_t)m + 0x18), vt = rd32s((uint32_t)m);
     FBLOG("[coop-look] v1119L partner bake heap H2 %08X: ctor %s, vtable %08X, base %08X size %u | slots %08X %08X (P's heap %08X)\n", (uint32_t)m, ok ? "ok" : "FAILED",
           vt, base, rd32s((uint32_t)m + 4), a, b, rd32s(rd32s(FB_PGLOB) + 0x14));
     if (!ok || vt != FB_HVT || !ea_ok(base, FB_HSIZE)) return 0;
     if (!s_p2) {
-        uint64_t q = 0; if (!g(0x000283D4u, 0x90, 0, 0, &q) || !ea_ok((uint32_t)q, 0x90)) { FBLOG("[coop-look] v1119L new(P2) failed\n"); return 0; }
+        uint64_t q = 0; if (!g(GA(000283D4), 0x90, 0, 0, &q) || !ea_ok((uint32_t)q, 0x90)) { FBLOG("[coop-look] v1119L new(P2) failed\n"); return 0; }
         s_p2 = (uint32_t)q;
     }
     s_h2 = (uint32_t)m; return 1;
@@ -290,7 +291,7 @@ static void fb_delete(const char* why)
 static void fb_shutdown(const char* why)
 {
     if (!s_fb_E || rd32s(FB_EGLOB) != s_fb_E) { FBLOG("[coop-look] v1119A shutdown (%s): editor not ours (%08X)\n", why, rd32s(FB_EGLOB)); s_fb_E = 0; s_fb_st = 0; return; }
-    if (!g(0x00010EACu, s_fb_E, 0, 0, NULL)) { FBLOG("[coop-look] v1119A shutdown faulted -- editor left alive\n"); s_fb_E = 0; s_fb_st = 0; return; }
+    if (!g(GA(00010EAC), s_fb_E, 0, 0, NULL)) { FBLOG("[coop-look] v1119A shutdown faulted -- editor left alive\n"); s_fb_E = 0; s_fb_st = 0; return; }
     FBLOG("[coop-look] v1119A editor shutdown (%s)\n", why); s_fb_st = 5; s_fb_frames = 0; s_fb_ts = GetTickCount64();
 }
 /* main thread, one step per frame. Returns the built model when done (s_fb_model). */
@@ -313,7 +314,7 @@ static void fb_tick(void)
         if (!h2_ensure()) { s_fb_fails = 3; s_fb_st = 0; FBLOG("[coop-look] v1119L no partner bake heap -- partner keeps our face\n"); return; }
         if (s_fb_face) {   /* v1119L: a previous partner face lives in H2: take it off the puppet and release it (H2 resets at count 0) */
             if (s_fb_puppet && s_fb_puppet == gf_coop_puppet_entity()) vcall(s_fb_puppet, 0x108, 0);
-            const int r = with_h2(0x005E1700u, LIB_TOC, s_fb_face, 0, NULL);
+            const int r = with_h2(GA(005E1700), LIB_TOC, s_fb_face, 0, NULL);
             FBLOG("[coop-look] v1119L old partner face %08X released %s: H2 used %u count %u\n", s_fb_face, r ? "ok" : "FAILED", rd32s(s_h2 + 0x14), rd32s(s_h2 + 0x10));
             s_fb_face = 0; s_fb_model = 0; s_fb_puppet = 0; s_applied_ent = 0;
         }
@@ -329,8 +330,8 @@ static void fb_tick(void)
             if (!h2_ensure()) { s_fb_fails = 3; s_fb_st = 0; FBLOG("[coop-look] v1119P no fresh partner bake heap -- partner keeps our face\n"); return; }
         }
         uint64_t mem = 0;
-        if (!g(0x000283D4u, 0x88, 0, 0, &mem) || !ea_ok((uint32_t)mem, 0x88)) { s_fb_fails++; s_fb_st = 0; FBLOG("[coop-look] v1119A new(0x88) failed\n"); return; }
-        if (!g4(0x00013ADCu, mem, rd32s(FB_ALLOC), FB_ARG5, 0)) { s_fb_fails++; s_fb_st = 0; return; }
+        if (!g(GA(000283D4), 0x88, 0, 0, &mem) || !ea_ok((uint32_t)mem, 0x88)) { s_fb_fails++; s_fb_st = 0; FBLOG("[coop-look] v1119A new(0x88) failed\n"); return; }
+        if (!g4(GA(00013ADC), mem, rd32s(FB_ALLOC), FB_ARG5, 0)) { s_fb_fails++; s_fb_st = 0; return; }
         s_fb_E = rd32s(FB_EGLOB);
         if (s_fb_E != (uint32_t)mem) { FBLOG("[coop-look] v1119A editor ctor did not publish (%08X)\n", s_fb_E); s_fb_E = 0; s_fb_fails++; s_fb_st = 0; return; }
         if (rd32s(s_fb_E + 0x38) == 0) wr32(s_fb_E + 0x38, 1);
@@ -338,17 +339,17 @@ static void fb_tick(void)
         s_fb_st = 2; s_fb_ts = now; s_fb_frames = 0; return; }
     case 2: case 3: {   /* tick to 4, parse, settle */
         if (rd32s(FB_EGLOB) != s_fb_E) { FBLOG("[coop-look] v1119A editor global changed under us -- abort\n"); s_fb_E = 0; s_fb_st = 0; s_fb_fails++; return; }
-        if (!g(0x00011C3Cu, s_fb_E, 0, 0, NULL)) { s_fb_fails++; fb_shutdown("update faulted"); return; }
+        if (!g(GA(00011C3C), s_fb_E, 0, 0, NULL)) { s_fb_fails++; fb_shutdown("update faulted"); return; }
         s_fb_frames++;
         const uint32_t es = rd32s(s_fb_E + 0x38);
         if (now - s_fb_ts > 20000) { s_fb_fails++; FBLOG("[coop-look] v1119A editor timeout (state %u)\n", es); fb_shutdown("timeout"); return; }
         if (s_fb_st == 2 && es == 4) {
             const uint32_t P = rd32s(FB_PGLOB), face = rd32s(P + 0x1C);
-            if (!s_fb_buf || s_fb_bufsz < s_fb_size) { uint64_t m = 0; if (!g(0x000283D4u, s_fb_size + 16, 0, 0, &m) || !ea_ok((uint32_t)m, s_fb_size)) { s_fb_fails++; fb_shutdown("no blob buffer"); return; } s_fb_buf = (uint32_t)m; s_fb_bufsz = s_fb_size; }
+            if (!s_fb_buf || s_fb_bufsz < s_fb_size) { uint64_t m = 0; if (!g(GA(000283D4), s_fb_size + 16, 0, 0, &m) || !ea_ok((uint32_t)m, s_fb_size)) { s_fb_fails++; fb_shutdown("no blob buffer"); return; } s_fb_buf = (uint32_t)m; s_fb_bufsz = s_fb_size; }
             memcpy(vm_base + s_fb_buf, s_fb_blob, s_fb_size);
             const uint32_t ob = rd32s(face + 4), os = rd32s(face + 8);
             wr32(face + 4, s_fb_buf); wr32(face + 8, s_fb_size);
-            uint64_t r = 0; const int ok = g(0x00010C9Cu, P, 0, 0, &r);   /* func_005E9340(P): parse the blob into E + generate */
+            uint64_t r = 0; const int ok = g(GA(00010C9C), P, 0, 0, &r);   /* func_005E9340(P): parse the blob into E + generate */
             wr32(face + 4, ob); wr32(face + 8, os);
             FBLOG("[coop-look] v1119A parse of the partner's blob %s (%u)\n", ok ? "ok" : "FAILED", (uint32_t)r);
             if (!ok) { s_fb_fails++; fb_shutdown("parse faulted"); return; }
@@ -359,10 +360,10 @@ static void fb_tick(void)
             const uint32_t P = rd32s(FB_PGLOB); uint64_t face2 = 0;
             const uint32_t pf = rd32s(P + 0x1C), ph = rd32s(P + 0x14), pu0 = ph ? rd32s(ph + 0x14) : 0;
             FBLOG("[coop-look] v1119L bake step 1: face object (132AC)\n");
-            int ok = with_h2(0x000132ACu, GAME_TOC, s_fb_E, rd32s(P + 0x18), &face2) && ea_ok((uint32_t)face2, 12);
+            int ok = with_h2(GA(000132AC), GAME_TOC, s_fb_E, rd32s(P + 0x18), &face2) && ea_ok((uint32_t)face2, 12);
             FBLOG("[coop-look] v1119L bake step 2: model (12B7C)\n");
             const uint32_t u1 = rd32s(s_h2 + 0x14);
-            ok = ok && with_h2(0x00012B7Cu, GAME_TOC, s_fb_E, face2, NULL);
+            ok = ok && with_h2(GA(00012B7C), GAME_TOC, s_fb_E, face2, NULL);
             const uint32_t mdl = ok ? rd32s((uint32_t)face2) : 0, u2 = rd32s(s_h2 + 0x14), base = rd32s(s_h2 + 0x18);
             const int in_h2 = ok && (uint32_t)face2 >= base && (uint32_t)face2 < base + FB_HSIZE && mdl >= base && mdl < base + FB_HSIZE;
             FBLOG("[coop-look] v1119L partner face %s: face %08X model %08X (in H2 %d) | H2 used %u -> %u -> %u of %u, count %u | our heap %08X used %u -> %u, our face %08X model %08X\n",
@@ -374,7 +375,7 @@ static void fb_tick(void)
                  * partner model is what the stream-in trips on; still aborts -> the editor's extra part streaming itself is the cause. */
                 static int s_discard = -1; if (s_discard < 0) { const char* e = getenv("GF_COOP_LOOK_DISCARD"); s_discard = (e && *e == '1'); }
                 if (s_discard && ea_ok((uint32_t)face2, 12)) {
-                    const int r = with_h2(0x005E1700u, LIB_TOC, (uint32_t)face2, 0, NULL);
+                    const int r = with_h2(GA(005E1700), LIB_TOC, (uint32_t)face2, 0, NULL);
                     FBLOG("[coop-look] v1119P DISCARD test: partner face %08X released %s (H2 used %u count %u) -- puppet keeps our face\n", (uint32_t)face2, r ? "ok" : "FAILED", rd32s(s_h2 + 0x14), rd32s(s_h2 + 0x10));
                     s_fb_face = 0; s_fb_model = 0; s_fb_fails = 3;
                     fb_shutdown("discard test"); return;
@@ -391,7 +392,7 @@ static void fb_tick(void)
     case 5: {   /* shutdown: tick until released, then delete */
         if (!s_fb_E || rd32s(FB_EGLOB) != s_fb_E) { s_fb_E = 0; s_fb_st = 0; return; }
         uint32_t es = rd32s(s_fb_E + 0x38);
-        if (es == 5) { if (!g(0x00011C3Cu, s_fb_E, 0, 0, NULL)) { s_fb_E = 0; s_fb_st = 0; return; } }
+        if (es == 5) { if (!g(GA(00011C3C), s_fb_E, 0, 0, NULL)) { s_fb_E = 0; s_fb_st = 0; return; } }
         s_fb_frames++; es = rd32s(s_fb_E + 0x38);
         if (es != 5 || s_fb_frames >= 30) {
             if (es == 6 || es == 0) { fb_delete("released"); if (s_fb_resume) { s_fb_resume = 0; s_fb_st = 1; } }
@@ -410,7 +411,7 @@ static char s_cn_peer[GF_COOP_MAX_PEERS][32]; static volatile LONG s_cn_peer_ok[
 static char s_cn_mine[32]; static ULONGLONG s_cn_next_send;
 static int local_charname(char out[32])
 {
-    const uint32_t mgr = rd32s(0x10181064u); if (!ea_ok(mgr, 0x20)) return 0;
+    const uint32_t mgr = rd32s(GA(10181064)); if (!ea_ok(mgr, 0x20)) return 0;
     const uint32_t ptr = rd32s(mgr + 8), len = rd32s(mgr + 12);
     if (!len || len > 30 || !ea_ok(ptr, len)) return 0;
     __try { memcpy(out, vm_base + ptr, len); } __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
@@ -461,8 +462,8 @@ static int set_name(uint32_t ent, const char* nm)
     __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
     const uint32_t str = ent + 0x1824u; char before[48] = { 0 };
     { const uint32_t bp = rd32s(str), bl = rd32s(str + 4); if (bp && bl && bl < 47 && ea_ok(bp, bl)) memcpy(before, vm_base + bp, bl); }
-    if (!g(0x0040F008u, str, scr, 0, NULL)) return 0;
-    uint64_t gn = 0; g(0x0012D5BCu, ent, 0, 0, &gn);   /* read it back through the game's GetName */
+    if (!g(GA(0040F008), str, scr, 0, NULL)) return 0;
+    uint64_t gn = 0; g(GA(0012D5BC), ent, 0, 0, &gn);   /* read it back through the game's GetName */
     char after[48] = { 0 }; { const uint32_t bp = rd32s((uint32_t)gn), bl = rd32s((uint32_t)gn + 4); if (bp && bl && bl < 47 && ea_ok(bp, bl)) memcpy(after, vm_base + bp, bl); }
     FBLOG("[coop-look] v1119A puppet %08X name \"%s\" -> \"%s\" (GetName %08X)\n", ent, before, after, (uint32_t)gn);
     return !strcmp(after, nm) || !strncmp(after, nm, n);

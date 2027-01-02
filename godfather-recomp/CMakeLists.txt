@@ -374,6 +374,22 @@ if(GF_USE_JOLT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/jolt/Jolt/Jol
 else()
     message(STATUS "Ragdoll:         particle solver only (GF_USE_JOLT=OFF or third_party/jolt missing)")
 endif()
+# Releases other than the EU one the port was made from (gf_region.h): GA() addresses for the player's executable.
+# The installer passes -DGF_EBOOT=<EBOOT.elf>; tools/gf_region.py then writes gf_region_addrs.h / gf_region_runs.inc
+# (identity for the EU release) and fails if a game address the sources use has no counterpart. Without GF_EBOOT
+# (a development tree) GA() is the EU address.
+set(GF_EBOOT "" CACHE FILEPATH "Player's decrypted EBOOT.elf (selects the release the GA() addresses are for)")
+if(GF_EBOOT)
+    find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/gf_region.py" header "${GF_EBOOT}"
+                            "${CMAKE_CURRENT_SOURCE_DIR}/../installer/regions" "${CMAKE_CURRENT_SOURCE_DIR}"
+                    RESULT_VARIABLE _gf_region_rc)
+    if(NOT _gf_region_rc EQUAL 0)
+        message(FATAL_ERROR "tools/gf_region.py header failed (see above)")
+    endif()
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/gf_region.py")
+
 add_library(gf_common OBJECT
     main.cpp
     stubs.cpp
@@ -413,6 +429,7 @@ target_sources(gf_common PRIVATE gf_coop_vehicle.c)   # v1063V car sync (agent V
 target_sources(gf_common PRIVATE gf_coop_combat.c)   # v1062C co-op combat sync (agent C)
 target_sources(gf_common PRIVATE gf_coop_npcfix.c)   # v1067X NPC LOD + grab-pose sync
 target_sources(gf_common PRIVATE gf_coop_peers.c)   # v1072S N-peer puppet pool (agent S)
+target_sources(gf_common PRIVATE gf_region.c)   # GA() / run-time address translation for other releases
 target_sources(gf_common PRIVATE gf_coop_promote.c)   # v1126P proxy -> native promotion (agent P)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/gf_coop_mission.c")   # v1072S for agent M (guarded until the file exists)
   target_sources(gf_common PRIVATE gf_coop_mission.c)
